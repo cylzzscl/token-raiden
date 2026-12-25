@@ -7,28 +7,29 @@
 </head>
 <body data-view="dome" data-gear="0">
   <div id="desktop-bg" aria-hidden="true">
-    <div class="desk-bar"><span>Token Raiden · 飞船半弧常驻 + 30s半屏驾驶舱 + 战机悬浮球 <em id="live-badge">🟡 预览模式</em></span><span id="desk-hint">形态：天顶半弧常驻</span></div>
+    <div class="desk-bar"><span>Token Raiden v0.4 · 无界羽化穹顶 + 4K矢量战机 + 双弹道追踪 + 三大主动技能 <em id="live-badge">🟡 预览模式</em></span><span id="desk-hint">形态：天顶半弧常驻</span></div>
     <div class="desk-ide">
-      <div class="ide-tab">● token-raiden / src / engine.ts — 正常办公代码区（背景 100% 透出，鼠标点击直穿）</div>
+      <div class="ide-tab">● token-raiden / src / engine.ts — 正常办公代码区（无任何边框切割，边缘羽化自然消融于桌面）</div>
       <pre class="ide-code"><span class="kw">export async function</span> <span class="fn">runAgentPipeline</span>(task: <span class="ty">string</span>) {
-  <span class="cm">// 默认：天顶半弧形常驻；跑任务+键鼠静置 30s：自动推开为带弧底仪表的半屏飞船驾驶舱；或切换为可随意拖动的战机悬浮球</span>
+  <span class="cm">// 按住 Alt + 滑动鼠标 = 无焦点接管 4K 矢量战机全屏机动开火；按 Alt+1 / Alt+2 / Alt+3 释放三大技能！</span>
   <span class="kw">const</span> session = <span class="kw">await</span> claude.connect({ mcp: [<span class="str">"filesystem"</span>, <span class="str">"git"</span>], skills: [<span class="str">"raiden"</span>] });
   <span class="kw">for await</span> (<span class="kw">const</span> step <span class="kw">of</span> session.stream(task)) {
     <span class="kw">if</span> (step.usage) metrics.record(step.usage.input_tokens, step.usage.output_tokens);
-    <span class="kw">if</span> (step.tool?.startsWith(<span class="str">"mcp__"</span>)) hud.drop(<span class="str">"mcp_funnel_drone"</span>);
+    <span class="kw">if</span> (step.tool?.startsWith(<span class="str">"mcp__"</span>)) hud.chargeSkill(2);
   }
   <span class="kw">return</span> session.summary();
 }</pre>
     </div>
     <div id="sim-bar">
       <span>预览：</span>
-      <button data-sim="mode_dome">◡ 半弧常驻(默认)</button>
-      <button data-sim="mode_cockpit">🛸 半屏飞船驾驶舱</button>
-      <button data-sim="mode_orb">◉ 战机悬浮球(可拖动)</button>
+      <button data-sim="mode_dome">◡ 半弧无界</button>
+      <button data-sim="mode_cockpit">🛸 半屏驾驶舱</button>
+      <button data-sim="mode_orb">◉ 悬浮球(可拖)</button>
       <button data-sim="demo">🚀 4机全开</button>
-      <button data-sim="skill">⚡ Skill</button>
-      <button data-sim="mcp">🔌 MCP</button>
-      <button data-sim="new_session">🆕 新对话+核弹</button>
+      <button data-sim="cast_1">1⚡ 超载星环</button>
+      <button data-sim="cast_2">2🛸 浮游激光网</button>
+      <button data-sim="cast_3">3💥 新星核爆</button>
+      <button data-sim="new_session">🆕 积攒技能</button>
       <button data-sim="toggle_light">☀ 亮/暗底色</button>
     </div>
   </div>
@@ -40,42 +41,47 @@
           <button id="btn-count" class="cap-btn" title="切换总吞吐 / 净消耗"><span id="tok-icon">⚡</span><span id="tok-num">0</span><span id="tok-unit">TOK</span></button>
           <span class="cap-sep"></span>
           <span id="tps-pill">0/s</span>
-          <button id="btn-bomb" class="cap-btn bomb" title="清屏核弹 [B]">B×1</button>
+          <span class="cap-sep"></span>
+          <button id="btn-sk1" class="cap-btn sk s1" title="技能1: 等离子超载星环 [Alt+1 / Alt+Q] (Skill或每80K Token+1)">1⚡2</button>
+          <button id="btn-sk2" class="cap-btn sk s2" title="技能2: 四翼浮游激光矩阵 [Alt+2 / Alt+W] (MCP或每120K Token+1)">2🛸2</button>
+          <button id="btn-sk3" class="cap-btn sk s3" title="技能3: 终极新星清屏核爆 [Alt+3 / Alt+E] (新对话/Boss或每250K+1)">3💥2</button>
           <button id="btn-to-orb" class="cap-btn orb-trig" title="切换为可拖动战机悬浮球">◉</button>
           <button id="btn-drawer" class="cap-btn gear" title="战术舱设置">⚙</button>
         </div>
         <div id="progress-track"><div id="progress-fill"></div></div>
         <div id="buff-bar">
-          <span id="tag-skill" class="b-tag skill hidden">⚡ SKILL</span>
-          <span id="tag-mcp" class="b-tag mcp hidden">🔌 MCP×2</span>
-          <span id="tag-od" class="b-tag od hidden">🔥 OVERDRIVE</span>
+          <span id="tag-pilot" class="b-tag pilot hidden">🕹 ACE PILOT · Alt+1/2/3 放技能</span>
+          <span id="tag-skill" class="b-tag skill hidden">⚡ OVERDRIVE</span>
+          <span id="tag-mcp" class="b-tag mcp hidden">🛸 FUNNEL×4</span>
+          <span id="tag-od" class="b-tag od hidden">🔥 HYPER</span>
         </div>
       </div>
       <div id="orb-ui" class="hidden">
         <div id="orb-hit" title="按住任意拖动 · 双击展开半弧舱"></div>
         <button id="btn-orb-expand" class="orb-act expand" title="展开回天顶半弧舱">⤢</button>
-        <button id="btn-orb-bomb" class="orb-act pulse" title="释放脉冲核弹">B</button>
+        <button id="btn-orb-bomb" class="orb-act pulse" title="释放新星脉冲">💥</button>
         <div id="orb-badge"><span id="orb-tok">⚡ 0</span><em id="orb-tps">0/s</em></div>
       </div>
       <div id="callout"></div>
     </div>
     <div id="drawer" class="hidden">
-      <div class="d-row head"><strong>◈ TOKEN RAIDEN · 飞船战术舱 v0.3</strong><button id="btn-close" class="mini-btn" title="关闭">✕</button></div>
-      <div class="d-row"><span class="d-lbl">显示形态</span><div class="seg" id="seg-view"><button data-v="dome">◡ 半弧常驻</button><button data-v="cockpit">🛸 半屏驾驶舱</button><button data-v="orb">◉ 悬浮球</button></div></div>
+      <div class="d-row head"><strong>◈ TOKEN RAIDEN · 飞船战术舱 v0.4</strong><button id="btn-close" class="mini-btn" title="关闭">✕</button></div>
+      <div class="d-row"><span class="d-lbl">显示形态</span><div class="seg" id="seg-view"><button data-v="dome">◡ 半弧无界</button><button data-v="cockpit">🛸 半屏驾驶舱</button><button data-v="orb">◉ 悬浮球</button></div></div>
       <div class="d-row"><span class="d-lbl">进半屏舱</span><div class="seg" id="seg-idle"><button data-v="15">15s</button><button data-v="30">跑任务+静置30s</button><button data-v="60">60s</button></div></div>
       <div class="d-row"><span class="d-lbl">算力目标</span><div class="seg" id="seg-target"><button data-v="0">累计</button><button data-v="1000000">1M</button><button data-v="5000000">5M</button><button data-v="10000000">10M</button></div></div>
       <div class="d-row"><span class="d-lbl">定额输入</span><div class="inline"><input id="inp-target" type="number" min="0" step="100000" placeholder="如 2500000" /><button id="btn-set-target" class="mini-btn">设定</button></div></div>
       <div class="d-row toggles">
-        <label class="chip"><input id="chk-blur" type="checkbox" /><span>舱内微衬底</span></label>
+        <label class="chip"><input id="chk-blur" type="checkbox" /><span>柔雾衬底</span></label>
         <label class="chip"><input id="chk-sfx" type="checkbox" /><span>8-bit音效</span></label>
-        <label class="chip"><input id="chk-pilot" type="checkbox" /><span>体感试驾</span></label>
+        <label class="chip"><input id="chk-pilot" type="checkbox" /><span>锁定试驾</span></label>
       </div>
+      <div class="pilot-tip">🕹 <strong>亲手操控</strong>：按住 <b>Alt</b> 晃动鼠标即全屏接管开火，按 <b>Alt+1 / 2 / 3</b>（或 <b>Q / W / E</b>）释放工作与新对话积攒的三大终极技能！</div>
       <div class="d-row actions">
-        <button id="btn-demo" class="act primary">🚀 半屏驾驶舱演习 5s</button>
+        <button id="btn-demo" class="act primary">🚀 4机全开演习 5s</button>
         <button id="btn-copy" class="act">📋 复制战报</button>
         <button id="btn-reset" class="act danger">↺ 清零</button>
       </div>
-      <div id="receipt" class="receipt">今日出击：待命中 · 天顶半弧巡航</div>
+      <div id="receipt" class="receipt">今日出击：待命中 · 无界半弧巡航</div>
     </div>
   </div>
   <script type="module" src="/src/main.ts"></script>

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { RaidenEngine, SpecialEvent, TokenPulse, ViewMode } from "./engine";
+import { RaidenEngine, TokenPulse, ViewMode } from "./engine";
 import { SfxSynth } from "./sfx";
 import { AGENTS, AgentId } from "./sprites";
 
@@ -20,24 +20,36 @@ interface SysStateEvent {
 
 const isTauri = "__TAURI_INTERNALS__" in window;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const VIEW_NAMES: Record<string, string> = { dome: "天顶半弧常驻", cockpit: "半屏飞船驾驶舱", orb: "战机悬浮球 (可拖动)" };
+const VIEW_NAMES: Record<string, string> = { dome: "天顶半弧无界", cockpit: "半屏飞船驾驶舱", orb: "战机悬浮球 (可拖动)" };
 const state: PersistedState = {
   date: new Date().toLocaleDateString("sv-SE"), today_total: 0, today_net: 0, today_cache: 0, bosses_killed: 0, per_agent: {},
   config: { view_mode: "dome", cockpit_idle_secs: 30, orb_pos: null, target_tokens: 0, countdown_mode: false, net_mode: false, sfx_enabled: false, daily_reset: true, manual_pilot_toggle: false },
 };
 const sfx = new SfxSynth();
-let displayedNum = 0, bombs = 1, lastMilestone = 0, quotaCleared = false, calloutTimer = 0;
+let displayedNum = 0, quotaCleared = false, calloutTimer = 0;
+const skills: [number, number, number] = [2, 2, 2]; // 3 player skill charges accumulated via tasks & new sessions
+const lastMs: [number, number, number] = [0, 0, 0];
 let previewLastTask = 0, previewLastInput = performance.now();
 
 function showCallout(text: string): void {
   const el = $("callout"); el.textContent = text; el.classList.add("show");
-  clearTimeout(calloutTimer); calloutTimer = window.setTimeout(() => el.classList.remove("show"), 1550);
+  clearTimeout(calloutTimer); calloutTimer = window.setTimeout(() => el.classList.remove("show"), 1600);
 }
 
-const engine = new RaidenEngine($<HTMLCanvasElement>("game"), sfx, (ev, text) => {
+function addCharge(slot: 1 | 2 | 3, n = 1): void {
+  skills[slot - 1] = Math.min(5, skills[slot - 1] + n);
+  renderStatic();
+}
+
+function castSkill(slot: 1 | 2 | 3): void {
+  if (skills[slot - 1] <= 0) { showCallout(`SKILL ${slot} RECHARGING · RUN TASKS TO CHARGE!`); return; }
+  if (engine.triggerPlayerSkill(slot)) { skills[slot - 1]--; renderStatic(); }
+}
+
+const engine = new RaidenEngine($<HTMLCanvasElement>("game"), sfx, (ev, text, slot) => {
   if (ev === "callout" && text) showCallout(text);
-  if (ev === "add_bomb") { bombs = Math.min(3, bombs + 1); renderStatic(); }
-  if (ev === "boss_kill") { state.bosses_killed++; bombs = Math.min(3, bombs + 1); void patchBackend({ inc_boss: true }); renderStatic(); }
+  if (ev === "charge_skill" && slot) addCharge(slot as 1 | 2 | 3);
+  if (ev === "boss_kill") { state.bosses_killed++; addCharge(3); void patchBackend({ inc_boss: true }); renderStatic(); }
 });
 
 async function patchBackend(patch: Record<string, unknown>): Promise<void> {
@@ -57,8 +69,20 @@ function receiptText(): string {
 }
 
 function renderStatic(): void {
-  const b = $("btn-bomb"); b.textContent = `B×${bombs}`; b.classList.toggle("empty", bombs <= 0);
+  const icons = ["1⚡", "2🛸", "3💥"];
+  ([1, 2, 3] as const).forEach((s) => {
+    const btn = $(`btn-sk${s}`);
+    btn.textContent = `${icons[s - 1]}${skills[s - 1]}`;
+    btn.classList.toggle("empty", skills[s - 1] <= 0);
+  });
   $("receipt").textContent = receiptText();
+}
+
+function syncMilestones(): void {
+  const cur = activeCount();
+  lastMs[0] = Math.floor(cur / 80_000);
+  lastMs[1] = Math.floor(cur / 120_000);
+  lastMs[2] = Math.floor(cur / 250_000);
 }
 
 function setViewMode(vm: ViewMode): void {
@@ -95,9 +119,13 @@ function onPulse(p: TokenPulse): void {
   state.today_total = p.today_total || (state.today_total + d);
   state.today_net += p.input_delta + p.output_delta; state.today_cache += p.cache_delta;
   state.per_agent[p.agent] = (state.per_agent[p.agent] || 0) + d;
-  const cur = activeCount(), step = state.config.target_tokens > 0 ? Math.max(250_000, Math.floor(state.config.target_tokens / 4)) : 250_000;
-  const ms = Math.floor(cur / step);
-  if (ms > lastMilestone) { lastMilestone = ms; bombs = Math.min(3, bombs + 1); engine.spawnBoss(); }
+
+  // Charge 3 skills via work token milestones + spawn milestone Boss!
+  const cur = activeCount();
+  const m1 = Math.floor(cur / 80_000), m2 = Math.floor(cur / 120_000), m3 = Math.floor(cur / 250_000);
+  if (m1 > lastMs[0]) { lastMs[0] = m1; addCharge(1); }
+  if (m2 > lastMs[1]) { lastMs[1] = m2; addCharge(2); }
+  if (m3 > lastMs[2]) { lastMs[2] = m3; addCharge(3); engine.spawnBoss(); }
   if (state.config.countdown_mode && state.config.target_tokens > 0 && cur >= state.config.target_tokens && !quotaCleared) {
     quotaCleared = true; engine.triggerCountdownClear();
   }
@@ -124,12 +152,11 @@ function wireUI(): void {
   $("btn-orb-expand").onmousedown = (e) => e.stopPropagation();
   $("btn-orb-expand").onclick = () => setViewMode("dome");
   $("btn-orb-bomb").onmousedown = (e) => e.stopPropagation();
-  $("btn-orb-bomb").onclick = () => $("btn-bomb").click();
+  $("btn-orb-bomb").onclick = () => castSkill(3);
   $("orb-hit").ondblclick = () => setViewMode("dome");
   $("orb-hit").onmousedown = (e) => {
     if (e.button !== 0) return;
     if (isTauri) { void invoke("drag_orb"); return; }
-    // Browser preview drag fallback
     const st = $("stage"), r = st.getBoundingClientRect(), ox = e.clientX - r.left, oy = e.clientY - r.top;
     const mv = (ev: MouseEvent) => { st.style.left = `${ev.clientX - ox}px`; st.style.top = `${ev.clientY - oy}px`; };
     const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); };
@@ -141,7 +168,9 @@ function wireUI(): void {
     showCallout(state.config.net_mode ? "NET MODE (OUT+IN)" : "TOTAL MODE (ALL)");
     void patchBackend({ net_mode: state.config.net_mode });
   };
-  $("btn-bomb").onclick = () => { if (bombs > 0 && engine.triggerBomb()) { bombs--; renderStatic(); } };
+  $("btn-sk1").onclick = () => castSkill(1);
+  $("btn-sk2").onclick = () => castSkill(2);
+  $("btn-sk3").onclick = () => castSkill(3);
   $("seg-view").onclick = (e) => { const v = (e.target as HTMLElement).dataset.v as ViewMode | undefined; if (v) setViewMode(v); };
   $("seg-idle").onclick = (e) => {
     const v = Number((e.target as HTMLElement).dataset.v);
@@ -159,10 +188,20 @@ function wireUI(): void {
   $("btn-demo").onclick = runDemo;
   $("btn-copy").onclick = () => { void navigator.clipboard?.writeText(receiptText()); showCallout("SORTIE RECEIPT COPIED!"); };
   $("btn-reset").onclick = () => {
-    state.today_total = state.today_net = state.today_cache = state.bosses_killed = lastMilestone = 0;
-    state.per_agent = {}; quotaCleared = false; void patchBackend({ reset_today: true }); renderStatic();
+    state.today_total = state.today_net = state.today_cache = state.bosses_killed = 0;
+    lastMs[0] = lastMs[1] = lastMs[2] = 0; state.per_agent = {}; quotaCleared = false;
+    void patchBackend({ reset_today: true }); renderStatic();
   };
-  window.addEventListener("keydown", (e) => { previewLastInput = performance.now(); if (e.key === "b" || e.key === "B") $("btn-bomb").click(); });
+
+  window.addEventListener("keydown", (e) => {
+    previewLastInput = performance.now();
+    if ((e.target as HTMLElement)?.tagName === "INPUT") return;
+    const k = e.key.toLowerCase();
+    if (k === "1" || k === "q") castSkill(1);
+    else if (k === "2" || k === "w") castSkill(2);
+    else if (k === "3" || k === "e" || k === "b") castSkill(3);
+  });
+
   if (!isTauri) {
     document.body.classList.add("preview");
     $("sim-bar").onclick = (e) => {
@@ -172,8 +211,15 @@ function wireUI(): void {
       else if (act === "mode_dome") setViewMode("dome");
       else if (act === "mode_cockpit") setViewMode("cockpit");
       else if (act === "mode_orb") setViewMode("orb");
+      else if (act === "cast_1") { addCharge(1); castSkill(1); }
+      else if (act === "cast_2") { addCharge(2); castSkill(2); }
+      else if (act === "cast_3") { addCharge(3); castSkill(3); }
       else if (act === "toggle_light") document.body.classList.toggle("light-desk");
-      else { if (state.config.view_mode === "orb") setViewMode("dome"); engine.triggerSpecialEvent(act as SpecialEvent, act === "mcp" ? "wb" : act === "skill" ? "agy" : "gemini"); }
+      else {
+        if (state.config.view_mode === "orb") setViewMode("dome");
+        addCharge(1); addCharge(2);
+        engine.triggerSpecialEvent("new_session", "gemini");
+      }
     };
     window.addEventListener("mousemove", (e) => {
       previewLastInput = performance.now();
@@ -205,11 +251,12 @@ window.setInterval(() => {
   $("orb-tok").textContent = `⚡ ${fmtShort(displayedNum)}`;
   $("orb-tps").textContent = tpsStr;
   document.body.dataset.gear = String(engine.gear);
+  $("tag-pilot").classList.toggle("hidden", engine.manualPilot === null);
   const sk = $("tag-skill"), mc = $("tag-mcp"), od = $("tag-od");
   sk.classList.toggle("hidden", engine.maxSkillT <= 0.05);
-  if (engine.maxSkillT > 0.05) sk.textContent = `⚡ SKILL ${engine.maxSkillT.toFixed(1)}s`;
+  if (engine.maxSkillT > 0.05) sk.textContent = `⚡ OVERDRIVE ${engine.maxSkillT.toFixed(1)}s`;
   mc.classList.toggle("hidden", engine.maxMcpT <= 0.05);
-  if (engine.maxMcpT > 0.05) mc.textContent = `🔌 MCP ${engine.maxMcpT.toFixed(1)}s`;
+  if (engine.maxMcpT > 0.05) mc.textContent = `🛸 FUNNEL×4 ${engine.maxMcpT.toFixed(1)}s`;
   od.classList.toggle("hidden", engine.gear < 3);
 }, 100);
 
@@ -220,7 +267,7 @@ async function boot(): Promise<void> {
     fetch("http://127.0.0.1:19421/state").then((r) => r.json()).then((d: Partial<PersistedState>) => {
       Object.assign(state, d); if (!state.config.view_mode) state.config.view_mode = "dome";
       if (!state.config.cockpit_idle_secs) state.config.cockpit_idle_secs = 30;
-      lastMilestone = Math.floor(activeCount() / 250_000); applyConfig();
+      syncMilestones(); applyConfig();
       const b = $("live-badge"); if (b) { b.textContent = "🟢 本机真实 Token 实时连接中"; b.classList.add("ok"); }
     }).catch(() => {});
     const es = new EventSource("http://127.0.0.1:19421/events");
@@ -231,10 +278,11 @@ async function boot(): Promise<void> {
     Object.assign(state, await invoke<PersistedState>("get_initial_state"));
     if (!state.config.view_mode) state.config.view_mode = "dome";
     if (!state.config.cockpit_idle_secs) state.config.cockpit_idle_secs = 30;
-    lastMilestone = Math.floor(activeCount() / 250_000); applyConfig();
+    syncMilestones(); applyConfig();
     await patchBackend({ local_date: new Date().toLocaleDateString("sv-SE") });
   } catch { /* ignore */ }
   await listen<TokenPulse>("token_pulse", (e) => onPulse(e.payload));
+  await listen<number>("skill_hotkey", (e) => { const s = e.payload; if (s >= 1 && s <= 3) castSkill(s as 1 | 2 | 3); });
   await listen<SysStateEvent>("sys_state", (e) => {
     const s = e.payload;
     if (s.view_mode_sync) { state.config.view_mode = s.view_mode_sync; applyConfig(); return; }
