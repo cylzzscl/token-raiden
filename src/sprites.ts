@@ -100,13 +100,13 @@ export function drawFighterVfx(
   }
   ctx.restore();
   if (theater) {
-    const by = y + sz * 0.5 + 10, bw = 28;
+    const by = y + sz * 0.5 + 11, bw = 34;
     ctx.save();
-    ctx.fillStyle = "rgba(8, 12, 24, 0.82)"; ctx.fillRect(x - bw * 0.5, by - 5, bw, 9);
-    ctx.fillStyle = m.color; ctx.fillRect(x - bw * 0.5, by - 5, 2, 9);
-    if (energy > 1) { ctx.fillStyle = m.accent; ctx.fillRect(x - bw * 0.5 + 2, by + 3, (bw - 2) * Math.min(1, energy / 85), 1); }
-    ctx.fillStyle = "#F8FAFC"; ctx.font = "bold 7px ui-monospace, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText(m.tag, x + 1, by - 0.5); ctx.restore();
+    ctx.fillStyle = "rgba(8, 12, 24, 0.84)"; ctx.fillRect(x - bw * 0.5, by - 5.5, bw, 11);
+    ctx.fillStyle = m.color; ctx.fillRect(x - bw * 0.5, by - 5.5, 2.5, 11);
+    if (energy > 1) { ctx.fillStyle = m.accent; ctx.fillRect(x - bw * 0.5 + 2.5, by + 4, (bw - 2.5) * Math.min(1, energy / 85), 1.5); }
+    ctx.fillStyle = "#F8FAFC"; ctx.font = "bold 8.5px ui-monospace, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(m.tag, x + 1, by); ctx.restore();
   }
 }
 
@@ -147,7 +147,7 @@ export function drawCyberObstacle(ctx: CanvasRenderingContext2D, x: number, y: n
   ctx.fillStyle = stroke; ctx.fillRect(x - w * 0.5 + c, y - h * 0.5, 4, 1.8); ctx.fillRect(x + w * 0.5 - c - 4, y + h * 0.5 - 1.8, 4, 1.8);
   if (r >= 8.5 && !flash) {
     ctx.fillStyle = k === 0 ? "#FECDD3" : k === 1 ? "#CFFAFE" : "#F3E8FF";
-    ctx.font = "bold 7.5px ui-monospace, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = `bold ${r > 12 ? 9.5 : 7.5}px ui-monospace, monospace`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(CODE_TAGS[k][(seed + ((t * 0.002) | 0)) % 4], x, y + 0.5);
   }
   ctx.restore();
@@ -159,11 +159,13 @@ export function drawCyberBoss(
 ): void {
   ctx.save();
   if (warnT > 0) {
-    const a = Math.min(1, warnT * 1.4) * (0.65 + Math.sin(t * 0.03) * 0.35), wy = y - bh * 0.5 - 22;
-    ctx.fillStyle = `rgba(88,12,36,${a * 0.42})`; ctx.fillRect(rx + 22, wy - 7, rw - 44, 14);
-    ctx.strokeStyle = `rgba(244,63,94,${a * 0.8})`; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(rx + 22, wy - 7); ctx.lineTo(rx + rw - 22, wy - 7); ctx.moveTo(rx + 22, wy + 7); ctx.lineTo(rx + rw - 22, wy + 7); ctx.stroke();
-    ctx.fillStyle = `rgba(254,226,226,${a})`; ctx.font = "bold 8.5px ui-monospace, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const a = Math.min(1, warnT * 1.4) * (0.65 + Math.sin(t * 0.03) * 0.35), wy = y - bh * 0.5 - 24;
+    const ww = Math.min(340, rw - 44);
+    ctx.fillStyle = `rgba(88,12,36,${a * 0.45})`; ctx.fillRect(rx + (rw - ww) * 0.5, wy - 8, ww, 16);
+    ctx.strokeStyle = `rgba(244,63,94,${a * 0.85})`; ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.moveTo(rx + (rw - ww) * 0.5, wy - 8); ctx.lineTo(rx + (rw + ww) * 0.5, wy - 8);
+    ctx.moveTo(rx + (rw - ww) * 0.5, wy + 8); ctx.lineTo(rx + (rw + ww) * 0.5, wy + 8); ctx.stroke();
+    ctx.fillStyle = `rgba(254,226,226,${a})`; ctx.font = "bold 10px ui-monospace, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText("⚠ WARNING // CONTEXT OVERFLOW ⚠", rx + rw * 0.5, wy + 0.5);
   }
   chamferPath(ctx, x, y + 2, bw * 1.14, bh * 0.72, 6);
@@ -174,7 +176,7 @@ export function drawCyberBoss(
   ctx.beginPath(); ctx.moveTo(x - bw * 0.26, y - bh * 0.45); ctx.lineTo(x - bw * 0.16, y + bh * 0.45); ctx.moveTo(x + bw * 0.26, y - bh * 0.45); ctx.lineTo(x + bw * 0.16, y + bh * 0.45); ctx.stroke();
 
   ctx.save(); ctx.globalCompositeOperation = "lighter";
-  const ang = t * 0.004, cr = Math.min(bh * 0.34, 11), pulse = cr * (0.55 + Math.sin(t * 0.015) * 0.16);
+  const ang = t * 0.004, cr = Math.min(bh * 0.34, 15), pulse = cr * (0.55 + Math.sin(t * 0.015) * 0.16);
   ctx.strokeStyle = "#38BDF8"; ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.arc(x, y, cr, ang, ang + 2.1); ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, cr, ang + 3.14, ang + 5.24); ctx.stroke();
   ctx.fillStyle = "#F43F5E"; ctx.beginPath(); ctx.arc(x, y, pulse * 1.45, 0, 6.28); ctx.fill();
@@ -194,8 +196,8 @@ export function drawCyberBoss(
   const hpCol = hpRatio > 0.55 ? "#A855F7" : hpRatio > 0.28 ? "#F59E0B" : "#F43F5E";
   for (let i = 0; i < lit; i++) { ctx.fillStyle = i === lit - 1 ? "#FFFFFF" : hpCol; ctx.fillRect(bx + i * (sw + 1), by, sw, 4); }
   if (bw > 60) {
-    ctx.fillStyle = "#E2E8F0"; ctx.font = "bold 7px ui-monospace, monospace"; ctx.textAlign = "center";
-    ctx.fillText(`CONTEXT_CORE · ${Math.max(0, Math.ceil(hpRatio * 100))}%`, x, y + bh * 0.5 + 9);
+    ctx.fillStyle = "#E2E8F0"; ctx.font = "bold 8.5px ui-monospace, monospace"; ctx.textAlign = "center";
+    ctx.fillText(`CONTEXT_CORE · ${Math.max(0, Math.ceil(hpRatio * 100))}%`, x, y + bh * 0.5 + 11);
   }
   ctx.restore();
 }
@@ -240,9 +242,9 @@ export function drawBendingLaser(ctx: CanvasRenderingContext2D, sx: number, sy: 
   const c1x = sx + sway, c1y = sy - dy * 0.45, c2x = tx - sway * 0.45, c2y = ty + dy * 0.25;
   ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.lineCap = "round";
   ctx.beginPath(); ctx.moveTo(sx, sy); ctx.bezierCurveTo(c1x, c1y, c2x, c2y, tx, ty);
-  ctx.lineWidth = 10 + od * 5; ctx.strokeStyle = "rgba(124, 58, 237, 0.42)"; ctx.stroke();
-  ctx.lineWidth = 4.8 + od * 2.2 + Math.sin(t * 0.06) * 0.9; ctx.strokeStyle = "rgba(217, 70, 239, 0.8)"; ctx.stroke();
-  ctx.lineWidth = 2.0 + od * 0.6; ctx.strokeStyle = "#FFFFFF"; ctx.stroke();
+  ctx.lineWidth = 13 + od * 6; ctx.strokeStyle = "rgba(124, 58, 237, 0.44)"; ctx.stroke();
+  ctx.lineWidth = 6.2 + od * 2.8 + Math.sin(t * 0.06) * 1.1; ctx.strokeStyle = "rgba(217, 70, 239, 0.82)"; ctx.stroke();
+  ctx.lineWidth = 2.6 + od * 0.8; ctx.strokeStyle = "#FFFFFF"; ctx.stroke();
   for (let b = -1; b <= 1; b += 2) {
     ctx.beginPath(); ctx.moveTo(sx, sy);
     for (let i = 1; i < 7; i++) {

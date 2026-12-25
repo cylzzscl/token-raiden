@@ -12,12 +12,16 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
+
+fn default_scale() -> String { "quarter".into() }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
     pub dock: String,
+    #[serde(default = "default_scale")]
+    pub window_scale: String,
     pub target_tokens: u64,
     pub countdown_mode: bool,
     pub net_mode: bool,
@@ -32,9 +36,9 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            dock: "cockpit".into(), target_tokens: 0, countdown_mode: false, net_mode: false,
+            dock: "cockpit".into(), window_scale: default_scale(), target_tokens: 0, countdown_mode: false, net_mode: false,
             idle_threshold_secs: 25, sfx_enabled: false, daily_reset: true,
-            stealth_locked: false, force_theater: false, manual_pilot_toggle: false,
+            stealth_locked: false, force_theater: true, manual_pilot_toggle: false,
         }
     }
 }
@@ -98,11 +102,19 @@ impl SharedState {
     }
 }
 
-pub fn apply_dock_position(win: &WebviewWindow, dock: &str) {
+pub fn apply_dock_position(win: &WebviewWindow, dock: &str, scale_mode: &str) {
     let mon = win.current_monitor().ok().flatten().or_else(|| win.primary_monitor().ok().flatten());
     if let Some(m) = mon {
         let (wa, s) = (m.work_area(), m.scale_factor());
-        let (ww, wh, pad) = ((420.0 * s).round() as i32, (560.0 * s).round() as i32, (12.0 * s).round() as i32);
+        let (rw, rh) = match scale_mode {
+            "large" => (0.68, 0.68),
+            "compact" => (0.36, 0.44),
+            _ => (0.54, 0.56), // ~30.2% of monitor work area (> 1/4 screen by default)
+        };
+        let ww = ((wa.size.width as f64 * rw).round() as i32).max((680.0 * s).round() as i32).min(wa.size.width as i32);
+        let wh = ((wa.size.height as f64 * rh).round() as i32).max((480.0 * s).round() as i32).min(wa.size.height as i32);
+        let pad = (12.0 * s).round() as i32;
+        let _ = win.set_size(PhysicalSize::new(ww as u32, wh as u32));
         let (x, y) = match dock {
             "top_right" => (wa.position.x + wa.size.width as i32 - ww - pad, wa.position.y + pad),
             "bottom_right" => (wa.position.x + wa.size.width as i32 - ww - pad, wa.position.y + wa.size.height as i32 - wh - pad),
@@ -160,7 +172,7 @@ fn get_initial_state(state: State<AppState>) -> PersistedState {
 
 #[tauri::command]
 fn update_config(app: AppHandle, state: State<AppState>, patch: serde_json::Value) -> PersistedState {
-    let mut dock_changed: Option<String> = None;
+    let mut layout_changed: Option<(String, String)> = None;
     let out = {
         let mut s = state.lock().unwrap();
         if let Some(v) = patch.get("local_date").and_then(|v| v.as_str()) { s.maybe_rollover(v); }
@@ -170,7 +182,9 @@ fn update_config(app: AppHandle, state: State<AppState>, patch: serde_json::Valu
                 for (k, v) in src { if dst.contains_key(k) { dst.insert(k.clone(), v.clone()); } }
             }
             if let Ok(cfg) = serde_json::from_value::<AppConfig>(cur) {
-                if cfg.dock != s.persisted.config.dock { dock_changed = Some(cfg.dock.clone()); }
+                if cfg.dock != s.persisted.config.dock || cfg.window_scale != s.persisted.config.window_scale {
+                    layout_changed = Some((cfg.dock.clone(), cfg.window_scale.clone()));
+                }
                 s.persisted.config = cfg;
             }
         }
@@ -182,17 +196,17 @@ fn update_config(app: AppHandle, state: State<AppState>, patch: serde_json::Valu
         s.save();
         s.persisted.clone()
     };
-    if let Some(dock) = dock_changed {
-        if let Some(win) = app.get_webview_window("main") { apply_dock_position(&win, &dock); }
+    if let Some((dock, sc)) = layout_changed {
+        if let Some(win) = app.get_webview_window("main") { apply_dock_position(&win, &dock, &sc); }
     }
     out
 }
 
 fn setup_tray(app: &AppHandle, shared: AppState) -> tauri::Result<()> {
-    let m1 = MenuItem::with_id(app, "theater", "切换剧场态 (Theater)", true, None::<&str>)?;
-    let m2 = MenuItem::with_id(app, "dock_cockpit", "停靠：天顶弧形驾驶舱", true, None::<&str>)?;
-    let m3 = MenuItem::with_id(app, "dock_tr", "停靠：右上角战术舷窗", true, None::<&str>)?;
-    let m4 = MenuItem::with_id(app, "dock_br", "停靠：右下角摸鱼挂件", true, None::<&str>)?;
+    let m1 = MenuItem::with_id(app, "stealth", "切换完整战区 / 极简窄条", true, None::<&str>)?;
+    let m2 = MenuItem::with_id(app, "dock_cockpit", "停靠：天顶正中战区", true, None::<&str>)?;
+    let m3 = MenuItem::with_id(app, "dock_tr", "停靠：右上角 1/4 战区", true, None::<&str>)?;
+    let m4 = MenuItem::with_id(app, "dock_br", "停靠：右下角 1/4 战区", true, None::<&str>)?;
     let m5 = MenuItem::with_id(app, "toggle_vis", "显示 / 隐藏挂件", true, None::<&str>)?;
     let m6 = MenuItem::with_id(app, "quit", "退出 Token Raiden", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
@@ -205,15 +219,15 @@ fn setup_tray(app: &AppHandle, shared: AppState) -> tauri::Result<()> {
                 let mut s = shared.lock().unwrap(); s.visible = !s.visible;
                 let _ = if s.visible { w.show() } else { w.hide() };
             },
-            "theater" => {
-                let ft = { let mut s = shared.lock().unwrap(); s.persisted.config.force_theater = !s.persisted.config.force_theater; s.save(); s.persisted.config.force_theater };
-                if let Some(w) = app.get_webview_window("main") { let _ = w.emit("sys_state", serde_json::json!({ "force_sync": ft })); }
+            "stealth" => {
+                let sl = { let mut s = shared.lock().unwrap(); s.persisted.config.stealth_locked = !s.persisted.config.stealth_locked; s.save(); s.persisted.config.stealth_locked };
+                if let Some(w) = app.get_webview_window("main") { let _ = w.emit("sys_state", serde_json::json!({ "stealth_sync": sl })); }
             }
             id if id.starts_with("dock_") => {
                 let dock = match id { "dock_tr" => "top_right", "dock_br" => "bottom_right", _ => "cockpit" };
-                { let mut s = shared.lock().unwrap(); s.persisted.config.dock = dock.into(); s.save(); }
+                let sc = { let mut s = shared.lock().unwrap(); s.persisted.config.dock = dock.into(); s.save(); s.persisted.config.window_scale.clone() };
                 if let Some(w) = app.get_webview_window("main") {
-                    apply_dock_position(&w, dock);
+                    apply_dock_position(&w, dock, &sc);
                     let _ = w.emit("sys_state", serde_json::json!({ "dock_sync": dock }));
                 }
             }
@@ -230,12 +244,12 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let state_path = app.path().app_config_dir().unwrap_or_else(|_| PathBuf::from(".")).join("state.json");
             let persisted: PersistedState = fs::read_to_string(&state_path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-            let dock = persisted.config.dock.clone();
+            let (dock, sc) = (persisted.config.dock.clone(), persisted.config.window_scale.clone());
             let shared: AppState = Arc::new(Mutex::new(SharedState {
-                persisted, state_path, drawer_open: false, theater_open: false, last_agent_activity: Instant::now(), visible: true,
+                persisted, state_path, drawer_open: false, theater_open: true, last_agent_activity: Instant::now(), visible: true,
             }));
             app.manage(shared.clone());
-            if let Some(win) = app.get_webview_window("main") { configure_native_window(&win); apply_dock_position(&win, &dock); }
+            if let Some(win) = app.get_webview_window("main") { configure_native_window(&win); apply_dock_position(&win, &dock, &sc); }
             let _ = setup_tray(app.handle(), shared.clone());
             os_probe::start(app.handle().clone(), shared.clone());
             watchers::start(app.handle().clone(), shared.clone());

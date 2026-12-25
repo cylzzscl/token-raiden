@@ -2,7 +2,7 @@ use crate::AppState;
 use serde::Serialize;
 use std::thread;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, PhysicalSize};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SysStateEvent {
@@ -78,40 +78,58 @@ pub fn start(app: AppHandle, state: AppState) {
             thread::sleep(Duration::from_millis(100));
             let Some(win) = app.get_webview_window("main") else { continue };
             let (scale, pos) = (win.scale_factor().unwrap_or(1.0), win.outer_position().unwrap_or_default());
+            let isz = win.inner_size().unwrap_or(PhysicalSize::new(960, 600));
+            let (win_w, win_h) = ((isz.width as f64 / scale).max(320.0), (isz.height as f64 / scale).max(240.0));
             #[cfg(windows)] let own = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
             #[cfg(not(windows))] let own = 0isize;
             #[cfg(target_os = "macos")] let sp = sample_os(own, &mut last_pt, &mut last_move, scale);
             #[cfg(not(target_os = "macos"))] let sp = sample_os(own);
             let (lx, ly) = ((sp.cursor_phys.0 - pos.x as f64) / scale, (sp.cursor_phys.1 - pos.y as f64) / scale);
 
-            let (dock, thr, locked, force, drawer, pilot_t) = {
+            let (dock, thr, locked, drawer, pilot_t) = {
                 let s = state.lock().unwrap();
                 let c = &s.persisted.config;
-                (c.dock.clone(), c.idle_threshold_secs, c.stealth_locked, c.force_theater, s.drawer_open, c.manual_pilot_toggle)
+                (c.dock.clone(), c.idle_threshold_secs, c.stealth_locked, s.drawer_open, c.manual_pilot_toggle)
             };
-            let theater_open = (force || (thr > 0 && sp.idle_secs >= thr)) && !sp.fullscreen && !locked;
+            // Full 1/4+ screen battle arena stays open by default unless user explicitly locks stealth bar or runs a fullscreen exclusive app
+            let theater_open = !locked && !sp.fullscreen;
+            let cx = win_w * 0.5;
             let (cap_r, vis_r, drw_r) = match dock.as_str() {
-                "top_right" => ((210.0, 0.0, 420.0, 32.0), (220.0, 0.0, 420.0, 114.0), (105.0, 0.0, 420.0, 355.0)),
+                "top_right" => (
+                    (win_w - 350.0, 0.0, win_w, 44.0),
+                    if theater_open { (12.0, 0.0, win_w, win_h - 12.0) } else { (win_w - 250.0, 0.0, win_w, 132.0) },
+                    (win_w - 365.0, 0.0, win_w, 440.0),
+                ),
                 "bottom_right" => {
-                    let cy = if theater_open { 80.0 } else { 446.0 };
-                    ((210.0, cy, 420.0, cy + 32.0), (220.0, 446.0, 420.0, 560.0), (105.0, 175.0, 420.0, 560.0))
+                    let cy = if theater_open { 0.0 } else { win_h - 130.0 };
+                    let dy0 = if theater_open { 0.0 } else { (win_h - 450.0).max(0.0) };
+                    (
+                        (win_w - 350.0, cy, win_w, cy + 44.0),
+                        if theater_open { (12.0, 0.0, win_w, win_h) } else { (win_w - 250.0, win_h - 132.0, win_w, win_h) },
+                        (win_w - 365.0, dy0, win_w, win_h),
+                    )
                 }
-                _ => ((80.0, 0.0, 340.0, 32.0), (55.0, 0.0, 365.0, 58.0), (55.0, 0.0, 365.0, 355.0)),
+                _ => (
+                    (cx - 175.0, 0.0, cx + 175.0, 44.0),
+                    if theater_open { (12.0, 0.0, win_w - 12.0, win_h - 12.0) } else { (cx - 190.0, 0.0, cx + 190.0, 66.0) },
+                    (cx - 185.0, 0.0, cx + 185.0, 440.0),
+                ),
             };
             let in_cap = hit(lx, ly, cap_r);
             hover_ms = if in_cap { hover_ms.saturating_add(100) } else { 0 };
             let interactive = (drawer && hit(lx, ly, drw_r)) || (in_cap && (hover_ms >= 300 || last_int));
             if interactive != last_int { let _ = win.set_ignore_cursor_events(!interactive); last_int = interactive; }
-            let ghost_fade = !theater_open && !interactive && !drawer && hit(lx, ly, vis_r);
+            let idle_full = thr > 0 && sp.idle_secs >= thr;
+            let ghost_fade = !idle_full && !interactive && !drawer && hit(lx, ly, vis_r);
 
             let manual_pilot = if sp.alt_down || pilot_t {
                 let mon = win.current_monitor().ok().flatten().or_else(|| win.primary_monitor().ok().flatten());
                 if let Some(m) = mon {
                     let wa = m.work_area();
                     let nx = ((sp.cursor_phys.0 - wa.position.x as f64) / wa.size.width.max(1) as f64).clamp(0.04, 0.96);
-                    let ny = ((sp.cursor_phys.1 - wa.position.y as f64) / wa.size.height.max(1) as f64).clamp(0.10, 0.94);
+                    let ny = ((sp.cursor_phys.1 - wa.position.y as f64) / wa.size.height.max(1) as f64).clamp(0.08, 0.94);
                     Some([(nx * 100.0).round() as f32 / 100.0, (ny * 100.0).round() as f32 / 100.0])
-                } else { Some([(lx / 420.0).clamp(0.04, 0.96) as f32, (ly / 560.0).clamp(0.10, 0.94) as f32]) }
+                } else { Some([(lx / win_w).clamp(0.04, 0.96) as f32, (ly / win_h).clamp(0.08, 0.94) as f32]) }
             } else { None };
 
             state.lock().unwrap().theater_open = theater_open;

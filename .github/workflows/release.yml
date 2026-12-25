@@ -52,9 +52,10 @@ jobs:
           tagName: v__VERSION__
           releaseName: "Token Raiden v__VERSION__"
           releaseBody: |
-            ## 🚀 Token Raiden · 算力雷电 (桌面透明悬浮挂件)
-            - **Windows 用户**：下载 `Token.Raiden_0.1.0_x64-setup.exe` 安装运行（或从 Actions Artifacts 下载免安装单文件 `TokenRaiden_portable.exe`），驻留右下角系统托盘。
-            - **macOS 用户 (Apple Silicon / Intel 通用)**：下载 `Token.Raiden_0.1.0_universal.dmg` 拖入 Applications 运行，驻留顶部菜单栏。
+            ## 🚀 Token Raiden · 算力雷电 v__VERSION__ (1/4+ 桌面透明悬浮战区)
+            - **默认尺寸升级**：自动按当前显示器工作区适配 `54% × 56%`（占桌面面积约 `30%`，大于 1/4 屏）完整透明战区常驻，支持在战术舱 `⚙` 一键切换「紧凑 / 标准 1/4+ / 巨幕 1/2」与「极简窄条」。
+            - **Windows 用户**：下载 `x64-setup.exe` 安装运行（或从 Actions Artifacts 下载免安装单文件 `TokenRaiden_portable.exe`），驻留右下角系统托盘。
+            - **macOS 用户 (Apple Silicon / Intel 通用)**：下载 `universal.dmg` 拖入 Applications 运行，驻留顶部菜单栏。
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
