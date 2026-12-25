@@ -1,0 +1,83 @@
+name: Build & Release Token Raiden
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            artifact_name: TokenRaiden-Windows-x64
+            rust_targets: x86_64-pc-windows-msvc
+            args: ""
+          - platform: macos-latest
+            artifact_name: TokenRaiden-macOS-Universal
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            args: "--target universal-apple-darwin"
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: "Token Raiden v__VERSION__"
+          releaseBody: |
+            ## 🚀 Token Raiden · 算力雷电 (桌面透明悬浮挂件)
+            - **Windows 用户**：下载 `Token.Raiden_0.1.0_x64-setup.exe` 安装运行（或从 Actions Artifacts 下载免安装单文件 `TokenRaiden_portable.exe`），驻留右下角系统托盘。
+            - **macOS 用户 (Apple Silicon / Intel 通用)**：下载 `Token.Raiden_0.1.0_universal.dmg` 拖入 Applications 运行，驻留顶部菜单栏。
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
+
+      - name: Stage Windows Portable EXE
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-packages | Out-Null
+          if (Test-Path "src-tauri/target/release/token-raiden.exe") {
+            Copy-Item "src-tauri/target/release/token-raiden.exe" "dist-packages/TokenRaiden_portable.exe"
+          }
+          Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe", "src-tauri/target/release/bundle/msi/*.msi" -ErrorAction SilentlyContinue | Copy-Item -Destination dist-packages/
+
+      - name: Stage macOS Universal DMG
+        if: matrix.platform == 'macos-latest'
+        shell: bash
+        run: |
+          mkdir -p dist-packages
+          cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg dist-packages/ 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist-packages/*
+          if-no-files-found: warn
