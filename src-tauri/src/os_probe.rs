@@ -6,7 +6,7 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalSize};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SysStateEvent {
-    pub theater_open: bool,
+    pub cockpit_open: bool,
     pub ghost_fade: bool,
     pub interactive: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -78,62 +78,60 @@ pub fn start(app: AppHandle, state: AppState) {
             thread::sleep(Duration::from_millis(100));
             let Some(win) = app.get_webview_window("main") else { continue };
             let (scale, pos) = (win.scale_factor().unwrap_or(1.0), win.outer_position().unwrap_or_default());
-            let isz = win.inner_size().unwrap_or(PhysicalSize::new(960, 600));
-            let (win_w, win_h) = ((isz.width as f64 / scale).max(320.0), (isz.height as f64 / scale).max(240.0));
+            let isz = win.inner_size().unwrap_or(PhysicalSize::new(1280, 600));
+            let (win_w, win_h) = ((isz.width as f64 / scale).max(140.0), (isz.height as f64 / scale).max(140.0));
             #[cfg(windows)] let own = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
             #[cfg(not(windows))] let own = 0isize;
             #[cfg(target_os = "macos")] let sp = sample_os(own, &mut last_pt, &mut last_move, scale);
             #[cfg(not(target_os = "macos"))] let sp = sample_os(own);
             let (lx, ly) = ((sp.cursor_phys.0 - pos.x as f64) / scale, (sp.cursor_phys.1 - pos.y as f64) / scale);
 
-            let (dock, thr, locked, drawer, pilot_t) = {
+            let (view_mode, thr, drawer, pilot_t, task_running) = {
                 let s = state.lock().unwrap();
                 let c = &s.persisted.config;
-                (c.dock.clone(), c.idle_threshold_secs, c.stealth_locked, s.drawer_open, c.manual_pilot_toggle)
+                let active = s.last_agent_activity.map(|t| t.elapsed() <= Duration::from_secs(75)).unwrap_or(false);
+                (c.view_mode.clone(), c.cockpit_idle_secs, s.drawer_open, c.manual_pilot_toggle, active)
             };
-            // Full 1/4+ screen battle arena stays open by default unless user explicitly locks stealth bar or runs a fullscreen exclusive app
-            let theater_open = !locked && !sp.fullscreen;
+
+            if view_mode == "orb" {
+                if !last_int { let _ = win.set_ignore_cursor_events(false); last_int = true; }
+                let ev = SysStateEvent { cockpit_open: false, ghost_fade: false, interactive: true, manual_pilot: None };
+                if last_emit.as_ref() != Some(&ev) { let _ = win.emit("sys_state", &ev); last_emit = Some(ev); }
+                continue;
+            }
+
+            // Expand from Semi-Arc Dome -> Half-Screen Spaceship Cockpit when:
+            // (1) manually locked to "cockpit", OR (2) Agent task has active token usage AND keyboard/mouse idle >= 30s
+            let cockpit_open = !sp.fullscreen && (view_mode == "cockpit" || (task_running && thr > 0 && sp.idle_secs >= thr));
             let cx = win_w * 0.5;
-            let (cap_r, vis_r, drw_r) = match dock.as_str() {
-                "top_right" => (
-                    (win_w - 350.0, 0.0, win_w, 44.0),
-                    if theater_open { (12.0, 0.0, win_w, win_h - 12.0) } else { (win_w - 250.0, 0.0, win_w, 132.0) },
-                    (win_w - 365.0, 0.0, win_w, 440.0),
-                ),
-                "bottom_right" => {
-                    let cy = if theater_open { 0.0 } else { win_h - 130.0 };
-                    let dy0 = if theater_open { 0.0 } else { (win_h - 450.0).max(0.0) };
-                    (
-                        (win_w - 350.0, cy, win_w, cy + 44.0),
-                        if theater_open { (12.0, 0.0, win_w, win_h) } else { (win_w - 250.0, win_h - 132.0, win_w, win_h) },
-                        (win_w - 365.0, dy0, win_w, win_h),
-                    )
-                }
-                _ => (
-                    (cx - 175.0, 0.0, cx + 175.0, 44.0),
-                    if theater_open { (12.0, 0.0, win_w - 12.0, win_h - 12.0) } else { (cx - 190.0, 0.0, cx + 190.0, 66.0) },
-                    (cx - 185.0, 0.0, cx + 185.0, 440.0),
-                ),
-            };
+            let cap_r = (cx - 195.0, 0.0, cx + 195.0, 46.0);
+            let drw_r = (cx - 195.0, 0.0, cx + 195.0, 450.0);
             let in_cap = hit(lx, ly, cap_r);
             hover_ms = if in_cap { hover_ms.saturating_add(100) } else { 0 };
             let interactive = (drawer && hit(lx, ly, drw_r)) || (in_cap && (hover_ms >= 300 || last_int));
             if interactive != last_int { let _ = win.set_ignore_cursor_events(!interactive); last_int = interactive; }
-            let idle_full = thr > 0 && sp.idle_secs >= thr;
-            let ghost_fade = !idle_full && !interactive && !drawer && hit(lx, ly, vis_r);
+
+            let in_dome = if cockpit_open {
+                hit(lx, ly, (12.0, 0.0, win_w - 12.0, win_h * 0.96))
+            } else {
+                let nx = (lx - cx) / (win_w * 0.32).max(1.0);
+                let ny = ly / (win_h * 0.60).max(1.0);
+                ly >= 0.0 && (nx * nx + ny * ny) <= 1.0
+            };
+            let ghost_fade = !cockpit_open && !interactive && !drawer && in_dome;
 
             let manual_pilot = if sp.alt_down || pilot_t {
                 let mon = win.current_monitor().ok().flatten().or_else(|| win.primary_monitor().ok().flatten());
                 if let Some(m) = mon {
                     let wa = m.work_area();
-                    let nx = ((sp.cursor_phys.0 - wa.position.x as f64) / wa.size.width.max(1) as f64).clamp(0.04, 0.96);
-                    let ny = ((sp.cursor_phys.1 - wa.position.y as f64) / wa.size.height.max(1) as f64).clamp(0.08, 0.94);
+                    let nx = ((sp.cursor_phys.0 - wa.position.x as f64) / wa.size.width.max(1) as f64).clamp(0.06, 0.94);
+                    let ny = ((sp.cursor_phys.1 - wa.position.y as f64) / wa.size.height.max(1) as f64).clamp(0.08, 0.92);
                     Some([(nx * 100.0).round() as f32 / 100.0, (ny * 100.0).round() as f32 / 100.0])
-                } else { Some([(lx / win_w).clamp(0.04, 0.96) as f32, (ly / win_h).clamp(0.08, 0.94) as f32]) }
+                } else { Some([(lx / win_w).clamp(0.06, 0.94) as f32, (ly / win_h).clamp(0.08, 0.92) as f32]) }
             } else { None };
 
-            state.lock().unwrap().theater_open = theater_open;
-            let ev = SysStateEvent { theater_open, ghost_fade, interactive, manual_pilot };
+            state.lock().unwrap().cockpit_open = cockpit_open;
+            let ev = SysStateEvent { cockpit_open, ghost_fade, interactive, manual_pilot };
             if last_emit.as_ref() != Some(&ev) { let _ = win.emit("sys_state", &ev); last_emit = Some(ev); }
         }
     });

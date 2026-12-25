@@ -52,10 +52,12 @@ jobs:
           tagName: v__VERSION__
           releaseName: "Token Raiden v__VERSION__"
           releaseBody: |
-            ## 🚀 Token Raiden · 算力雷电 v__VERSION__ (1/4+ 桌面透明悬浮战区)
-            - **默认尺寸升级**：自动按当前显示器工作区适配 `54% × 56%`（占桌面面积约 `30%`，大于 1/4 屏）完整透明战区常驻，支持在战术舱 `⚙` 一键切换「紧凑 / 标准 1/4+ / 巨幕 1/2」与「极简窄条」。
-            - **Windows 用户**：下载 `x64-setup.exe` 安装运行（或从 Actions Artifacts 下载免安装单文件 `TokenRaiden_portable.exe`），驻留右下角系统托盘。
-            - **macOS 用户 (Apple Silicon / Intel 通用)**：下载 `universal.dmg` 拖入 Applications 运行，驻留顶部菜单栏。
+            ## 🚀 Token Raiden · 算力雷电 v__VERSION__ (飞船半弧常驻 + 30s半屏弧底驾驶舱 + 可拖动战机悬浮球)
+            - **天顶半弧形常驻（默认）**：贴合屏幕顶部中央呈半弧形穹顶（宽约 49% × 高约 33.6%），内部纯透明且 100% 鼠标点击穿透，彻底取消窄细条与边角固定停靠。
+            - **跑任务 + 键鼠静置 30s 自动推开半屏飞船驾驶舱**：有活跃 Token 消耗且键鼠暂停 30s 后，丝滑向下展开为带弧形下边界、左右推进/护盾全息弧形仪表的半屏飞船操作驾驶舱；一碰键鼠立即收拢回半弧常驻。
+            - **可随意拖动的小飞机悬浮球**：点击胶囊 `◉`（或托盘菜单/战术舱）一键切换为全息能量战机悬浮球（内置大号机甲战机与实时算力徽章），支持屏幕任意位置自由拖动与双击展开。
+            - **Windows 用户**：下载 `x64-setup.exe` 安装运行（或从 Actions Artifacts 下载免安装单文件 `TokenRaiden_portable.exe`）。
+            - **macOS 用户 (Apple Silicon / Intel 通用)**：下载 `universal.dmg` 拖入 Applications 运行。
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

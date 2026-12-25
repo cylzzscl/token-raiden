@@ -12,33 +12,33 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow, WindowEvent};
 
-fn default_scale() -> String { "quarter".into() }
+fn default_view_mode() -> String { "dome".into() }
+fn default_idle_secs() -> u64 { 30 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
-    pub dock: String,
-    #[serde(default = "default_scale")]
-    pub window_scale: String,
+    #[serde(default = "default_view_mode")]
+    pub view_mode: String, // "dome" (default semi-arc + 30s auto cockpit) | "cockpit" (locked half-screen) | "orb" (draggable fighter orb)
+    #[serde(default = "default_idle_secs")]
+    pub cockpit_idle_secs: u64,
+    pub orb_pos: Option<[i32; 2]>,
     pub target_tokens: u64,
     pub countdown_mode: bool,
     pub net_mode: bool,
-    pub idle_threshold_secs: u64,
     pub sfx_enabled: bool,
     pub daily_reset: bool,
-    pub stealth_locked: bool,
-    pub force_theater: bool,
     pub manual_pilot_toggle: bool,
 }
 
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            dock: "cockpit".into(), window_scale: default_scale(), target_tokens: 0, countdown_mode: false, net_mode: false,
-            idle_threshold_secs: 25, sfx_enabled: false, daily_reset: true,
-            stealth_locked: false, force_theater: true, manual_pilot_toggle: false,
+            view_mode: default_view_mode(), cockpit_idle_secs: default_idle_secs(), orb_pos: None,
+            target_tokens: 0, countdown_mode: false, net_mode: false,
+            sfx_enabled: false, daily_reset: true, manual_pilot_toggle: false,
         }
     }
 }
@@ -68,8 +68,9 @@ pub struct SharedState {
     pub persisted: PersistedState,
     pub state_path: PathBuf,
     pub drawer_open: bool,
-    pub theater_open: bool,
-    pub last_agent_activity: Instant,
+    pub cockpit_open: bool,
+    pub last_agent_activity: Option<Instant>,
+    pub resizing_until: Instant,
     pub visible: bool,
 }
 pub type AppState = Arc<Mutex<SharedState>>;
@@ -102,25 +103,30 @@ impl SharedState {
     }
 }
 
-pub fn apply_dock_position(win: &WebviewWindow, dock: &str, scale_mode: &str) {
+pub fn apply_window_mode(win: &WebviewWindow, view_mode: &str, orb_pos: Option<[i32; 2]>) {
     let mon = win.current_monitor().ok().flatten().or_else(|| win.primary_monitor().ok().flatten());
     if let Some(m) = mon {
         let (wa, s) = (m.work_area(), m.scale_factor());
-        let (rw, rh) = match scale_mode {
-            "large" => (0.68, 0.68),
-            "compact" => (0.36, 0.44),
-            _ => (0.54, 0.56), // ~30.2% of monitor work area (> 1/4 screen by default)
-        };
-        let ww = ((wa.size.width as f64 * rw).round() as i32).max((680.0 * s).round() as i32).min(wa.size.width as i32);
-        let wh = ((wa.size.height as f64 * rh).round() as i32).max((480.0 * s).round() as i32).min(wa.size.height as i32);
-        let pad = (12.0 * s).round() as i32;
-        let _ = win.set_size(PhysicalSize::new(ww as u32, wh as u32));
-        let (x, y) = match dock {
-            "top_right" => (wa.position.x + wa.size.width as i32 - ww - pad, wa.position.y + pad),
-            "bottom_right" => (wa.position.x + wa.size.width as i32 - ww - pad, wa.position.y + wa.size.height as i32 - wh - pad),
-            _ => (wa.position.x + (wa.size.width as i32 - ww) / 2, wa.position.y),
-        };
-        let _ = win.set_position(PhysicalPosition::new(x, y));
+        if view_mode == "orb" {
+            let (ww, wh) = ((152.0 * s).round() as i32, (168.0 * s).round() as i32);
+            let _ = win.set_ignore_cursor_events(false);
+            let _ = win.set_size(PhysicalSize::new(ww as u32, wh as u32));
+            let def_x = wa.position.x + wa.size.width as i32 - ww - (42.0 * s).round() as i32;
+            let def_y = wa.position.y + (84.0 * s).round() as i32;
+            let (raw_x, raw_y) = orb_pos.map(|p| (p[0], p[1])).unwrap_or((def_x, def_y));
+            let x = raw_x.clamp(wa.position.x, (wa.position.x + wa.size.width as i32 - ww).max(wa.position.x));
+            let y = raw_y.clamp(wa.position.y, (wa.position.y + wa.size.height as i32 - wh).max(wa.position.y));
+            let _ = win.set_position(PhysicalPosition::new(x, y));
+        } else {
+            // Panoramic top-center canvas: holds both Semi-Arc Dome (~49%W x 33.6%H) and 30s Half-Screen Cockpit (~75%W x 55%H)
+            let ww = ((wa.size.width as f64 * 0.76).round() as i32).max((780.0 * s).round() as i32).min(wa.size.width as i32);
+            let wh = ((wa.size.height as f64 * 0.56).round() as i32).max((480.0 * s).round() as i32).min(wa.size.height as i32);
+            let _ = win.set_size(PhysicalSize::new(ww as u32, wh as u32));
+            let x = wa.position.x + (wa.size.width as i32 - ww) / 2;
+            let y = wa.position.y;
+            let _ = win.set_position(PhysicalPosition::new(x, y));
+            let _ = win.set_ignore_cursor_events(true);
+        }
     }
 }
 
@@ -171,8 +177,13 @@ fn get_initial_state(state: State<AppState>) -> PersistedState {
 }
 
 #[tauri::command]
+fn drag_orb(win: WebviewWindow) {
+    let _ = win.start_dragging();
+}
+
+#[tauri::command]
 fn update_config(app: AppHandle, state: State<AppState>, patch: serde_json::Value) -> PersistedState {
-    let mut layout_changed: Option<(String, String)> = None;
+    let mut mode_changed: Option<(String, Option<[i32; 2]>)> = None;
     let out = {
         let mut s = state.lock().unwrap();
         if let Some(v) = patch.get("local_date").and_then(|v| v.as_str()) { s.maybe_rollover(v); }
@@ -182,8 +193,10 @@ fn update_config(app: AppHandle, state: State<AppState>, patch: serde_json::Valu
                 for (k, v) in src { if dst.contains_key(k) { dst.insert(k.clone(), v.clone()); } }
             }
             if let Ok(cfg) = serde_json::from_value::<AppConfig>(cur) {
-                if cfg.dock != s.persisted.config.dock || cfg.window_scale != s.persisted.config.window_scale {
-                    layout_changed = Some((cfg.dock.clone(), cfg.window_scale.clone()));
+                if cfg.view_mode != s.persisted.config.view_mode {
+                    s.resizing_until = Instant::now() + std::time::Duration::from_millis(450);
+                    if cfg.view_mode == "orb" { s.drawer_open = false; }
+                    mode_changed = Some((cfg.view_mode.clone(), cfg.orb_pos));
                 }
                 s.persisted.config = cfg;
             }
@@ -196,22 +209,21 @@ fn update_config(app: AppHandle, state: State<AppState>, patch: serde_json::Valu
         s.save();
         s.persisted.clone()
     };
-    if let Some((dock, sc)) = layout_changed {
-        if let Some(win) = app.get_webview_window("main") { apply_dock_position(&win, &dock, &sc); }
+    if let Some((vm, orb_p)) = mode_changed {
+        if let Some(win) = app.get_webview_window("main") { apply_window_mode(&win, &vm, orb_p); }
     }
     out
 }
 
 fn setup_tray(app: &AppHandle, shared: AppState) -> tauri::Result<()> {
-    let m1 = MenuItem::with_id(app, "stealth", "切换完整战区 / 极简窄条", true, None::<&str>)?;
-    let m2 = MenuItem::with_id(app, "dock_cockpit", "停靠：天顶正中战区", true, None::<&str>)?;
-    let m3 = MenuItem::with_id(app, "dock_tr", "停靠：右上角 1/4 战区", true, None::<&str>)?;
-    let m4 = MenuItem::with_id(app, "dock_br", "停靠：右下角 1/4 战区", true, None::<&str>)?;
-    let m5 = MenuItem::with_id(app, "toggle_vis", "显示 / 隐藏挂件", true, None::<&str>)?;
-    let m6 = MenuItem::with_id(app, "quit", "退出 Token Raiden", true, None::<&str>)?;
+    let m1 = MenuItem::with_id(app, "mode_dome", "形态：天顶半弧常驻 (30s进半屏舱)", true, None::<&str>)?;
+    let m2 = MenuItem::with_id(app, "mode_cockpit", "形态：锁定半屏飞船驾驶舱", true, None::<&str>)?;
+    let m3 = MenuItem::with_id(app, "mode_orb", "形态：小飞机悬浮球 (可随意拖动)", true, None::<&str>)?;
+    let m4 = MenuItem::with_id(app, "toggle_vis", "显示 / 隐藏挂件", true, None::<&str>)?;
+    let m5 = MenuItem::with_id(app, "quit", "退出 Token Raiden", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&m1, &sep1, &m2, &m3, &m4, &sep2, &m5, &m6])?;
+    let menu = Menu::with_items(app, &[&m1, &m2, &m3, &sep1, &m4, &sep2, &m5])?;
     TrayIconBuilder::new().icon(make_tray_icon()).tooltip("Token Raiden · 算力雷电").menu(&menu)
         .on_menu_event(move |app, ev| match ev.id.as_ref() {
             "quit" => app.exit(0),
@@ -219,16 +231,19 @@ fn setup_tray(app: &AppHandle, shared: AppState) -> tauri::Result<()> {
                 let mut s = shared.lock().unwrap(); s.visible = !s.visible;
                 let _ = if s.visible { w.show() } else { w.hide() };
             },
-            "stealth" => {
-                let sl = { let mut s = shared.lock().unwrap(); s.persisted.config.stealth_locked = !s.persisted.config.stealth_locked; s.save(); s.persisted.config.stealth_locked };
-                if let Some(w) = app.get_webview_window("main") { let _ = w.emit("sys_state", serde_json::json!({ "stealth_sync": sl })); }
-            }
-            id if id.starts_with("dock_") => {
-                let dock = match id { "dock_tr" => "top_right", "dock_br" => "bottom_right", _ => "cockpit" };
-                let sc = { let mut s = shared.lock().unwrap(); s.persisted.config.dock = dock.into(); s.save(); s.persisted.config.window_scale.clone() };
+            id if id.starts_with("mode_") => {
+                let vm = match id { "mode_cockpit" => "cockpit", "mode_orb" => "orb", _ => "dome" };
+                let orb_p = {
+                    let mut s = shared.lock().unwrap();
+                    s.resizing_until = Instant::now() + std::time::Duration::from_millis(450);
+                    s.persisted.config.view_mode = vm.into();
+                    if vm == "orb" { s.drawer_open = false; }
+                    s.save();
+                    s.persisted.config.orb_pos
+                };
                 if let Some(w) = app.get_webview_window("main") {
-                    apply_dock_position(&w, dock, &sc);
-                    let _ = w.emit("sys_state", serde_json::json!({ "dock_sync": dock }));
+                    apply_window_mode(&w, vm, orb_p);
+                    let _ = w.emit("sys_state", serde_json::json!({ "view_mode_sync": vm }));
                 }
             }
             _ => {}
@@ -244,18 +259,32 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let state_path = app.path().app_config_dir().unwrap_or_else(|_| PathBuf::from(".")).join("state.json");
             let persisted: PersistedState = fs::read_to_string(&state_path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-            let (dock, sc) = (persisted.config.dock.clone(), persisted.config.window_scale.clone());
+            let (vm, orb_p) = (persisted.config.view_mode.clone(), persisted.config.orb_pos);
             let shared: AppState = Arc::new(Mutex::new(SharedState {
-                persisted, state_path, drawer_open: false, theater_open: true, last_agent_activity: Instant::now(), visible: true,
+                persisted, state_path, drawer_open: false, cockpit_open: vm == "cockpit",
+                last_agent_activity: None, resizing_until: Instant::now() + std::time::Duration::from_millis(450), visible: true,
             }));
             app.manage(shared.clone());
-            if let Some(win) = app.get_webview_window("main") { configure_native_window(&win); apply_dock_position(&win, &dock, &sc); }
+            if let Some(win) = app.get_webview_window("main") {
+                configure_native_window(&win);
+                apply_window_mode(&win, &vm, orb_p);
+                let move_state = shared.clone();
+                win.on_window_event(move |ev| {
+                    if let WindowEvent::Moved(pos) = ev {
+                        let mut s = move_state.lock().unwrap();
+                        if s.persisted.config.view_mode == "orb" && Instant::now() > s.resizing_until {
+                            s.persisted.config.orb_pos = Some([pos.x, pos.y]);
+                            s.save();
+                        }
+                    }
+                });
+            }
             let _ = setup_tray(app.handle(), shared.clone());
             os_probe::start(app.handle().clone(), shared.clone());
             watchers::start(app.handle().clone(), shared.clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_initial_state, update_config])
+        .invoke_handler(tauri::generate_handler![get_initial_state, update_config, drag_orb])
         .run(tauri::generate_context!())
         .expect("error running Token Raiden");
 }

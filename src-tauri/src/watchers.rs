@@ -141,7 +141,7 @@ fn emit_pulse(app: &AppHandle, state: &AppState, tr: Option<&mut Tracker>, agent
     let total = {
         let mut s = state.lock().unwrap();
         s.maybe_rollover(&utc_day_key());
-        s.last_agent_activity = Instant::now();
+        s.last_agent_activity = Some(Instant::now());
         if is_usage {
             let sum = d.0 + d.1 + d.2;
             s.persisted.today_total += sum; s.persisted.today_net += d.0 + d.1; s.persisted.today_cache += d.2;

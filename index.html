@@ -5,13 +5,13 @@
   <title>Token Raiden</title>
   <link rel="stylesheet" href="/src/style.css" />
 </head>
-<body data-dock="cockpit" data-mode="theater" data-scale="quarter" data-gear="0">
+<body data-view="dome" data-gear="0">
   <div id="desktop-bg" aria-hidden="true">
-    <div class="desk-bar"><span>Token Raiden · 电脑桌面透明悬浮预览 (1/4+ 战区) <em id="live-badge">🟡 预览模式</em></span><span id="desk-hint">停靠：天顶正中</span></div>
+    <div class="desk-bar"><span>Token Raiden · 飞船半弧常驻 + 30s半屏驾驶舱 + 战机悬浮球 <em id="live-badge">🟡 预览模式</em></span><span id="desk-hint">形态：天顶半弧常驻</span></div>
     <div class="desk-ide">
-      <div class="ide-tab">● token-raiden / src / engine.ts — 正常办公代码区（背景 100% 透出，文字清晰可读）</div>
+      <div class="ide-tab">● token-raiden / src / engine.ts — 正常办公代码区（背景 100% 透出，鼠标点击直穿）</div>
       <pre class="ide-code"><span class="kw">export async function</span> <span class="fn">runAgentPipeline</span>(task: <span class="ty">string</span>) {
-  <span class="cm">// 战机与弹幕直接浮空在代码之上，默认占据 ≥1/4 桌面空间且 100% 鼠标穿透</span>
+  <span class="cm">// 默认：天顶半弧形常驻；跑任务+键鼠静置 30s：自动推开为带弧底仪表的半屏飞船驾驶舱；或切换为可随意拖动的战机悬浮球</span>
   <span class="kw">const</span> session = <span class="kw">await</span> claude.connect({ mcp: [<span class="str">"filesystem"</span>, <span class="str">"git"</span>], skills: [<span class="str">"raiden"</span>] });
   <span class="kw">for await</span> (<span class="kw">const</span> step <span class="kw">of</span> session.stream(task)) {
     <span class="kw">if</span> (step.usage) metrics.record(step.usage.input_tokens, step.usage.output_tokens);
@@ -21,13 +21,14 @@
 }</pre>
     </div>
     <div id="sim-bar">
-      <span>控制：</span>
+      <span>预览：</span>
+      <button data-sim="mode_dome">◡ 半弧常驻(默认)</button>
+      <button data-sim="mode_cockpit">🛸 半屏飞船驾驶舱</button>
+      <button data-sim="mode_orb">◉ 战机悬浮球(可拖动)</button>
       <button data-sim="demo">🚀 4机全开</button>
-      <button data-sim="skill">⚡ Skill道具</button>
-      <button data-sim="mcp">🔌 MCP浮游炮</button>
+      <button data-sim="skill">⚡ Skill</button>
+      <button data-sim="mcp">🔌 MCP</button>
       <button data-sim="new_session">🆕 新对话+核弹</button>
-      <button data-sim="toggle_blur">🌫 纯透明/模糊</button>
-      <button data-sim="toggle_mode">⤢ 完整/窄条</button>
       <button data-sim="toggle_light">☀ 亮/暗底色</button>
     </div>
   </div>
@@ -40,6 +41,7 @@
           <span class="cap-sep"></span>
           <span id="tps-pill">0/s</span>
           <button id="btn-bomb" class="cap-btn bomb" title="清屏核弹 [B]">B×1</button>
+          <button id="btn-to-orb" class="cap-btn orb-trig" title="切换为可拖动战机悬浮球">◉</button>
           <button id="btn-drawer" class="cap-btn gear" title="战术舱设置">⚙</button>
         </div>
         <div id="progress-track"><div id="progress-fill"></div></div>
@@ -49,27 +51,31 @@
           <span id="tag-od" class="b-tag od hidden">🔥 OVERDRIVE</span>
         </div>
       </div>
+      <div id="orb-ui" class="hidden">
+        <div id="orb-hit" title="按住任意拖动 · 双击展开半弧舱"></div>
+        <button id="btn-orb-expand" class="orb-act expand" title="展开回天顶半弧舱">⤢</button>
+        <button id="btn-orb-bomb" class="orb-act pulse" title="释放脉冲核弹">B</button>
+        <div id="orb-badge"><span id="orb-tok">⚡ 0</span><em id="orb-tps">0/s</em></div>
+      </div>
       <div id="callout"></div>
-      <div id="footer-bar"><span id="stat-agents">IDLE CRUISE</span><span id="stat-shield">SHIELD 0%</span><span id="stat-graze">GRAZE ×0</span></div>
     </div>
     <div id="drawer" class="hidden">
-      <div class="d-row head"><strong>◈ TOKEN RAIDEN · 战术舱 v0.2</strong><button id="btn-close" class="mini-btn" title="关闭">✕</button></div>
-      <div class="d-row"><span class="d-lbl">停靠锚点</span><div class="seg" id="seg-dock"><button data-v="cockpit">天顶正中</button><button data-v="top_right">右上角</button><button data-v="bottom_right">右下角</button></div></div>
-      <div class="d-row"><span class="d-lbl">战区尺寸</span><div class="seg" id="seg-scale"><button data-v="compact">紧凑</button><button data-v="quarter">标准 1/4+</button><button data-v="large">巨幕 1/2</button></div></div>
+      <div class="d-row head"><strong>◈ TOKEN RAIDEN · 飞船战术舱 v0.3</strong><button id="btn-close" class="mini-btn" title="关闭">✕</button></div>
+      <div class="d-row"><span class="d-lbl">显示形态</span><div class="seg" id="seg-view"><button data-v="dome">◡ 半弧常驻</button><button data-v="cockpit">🛸 半屏驾驶舱</button><button data-v="orb">◉ 悬浮球</button></div></div>
+      <div class="d-row"><span class="d-lbl">进半屏舱</span><div class="seg" id="seg-idle"><button data-v="15">15s</button><button data-v="30">跑任务+静置30s</button><button data-v="60">60s</button></div></div>
       <div class="d-row"><span class="d-lbl">算力目标</span><div class="seg" id="seg-target"><button data-v="0">累计</button><button data-v="1000000">1M</button><button data-v="5000000">5M</button><button data-v="10000000">10M</button></div></div>
       <div class="d-row"><span class="d-lbl">定额输入</span><div class="inline"><input id="inp-target" type="number" min="0" step="100000" placeholder="如 2500000" /><button id="btn-set-target" class="mini-btn">设定</button></div></div>
       <div class="d-row toggles">
-        <label class="chip"><input id="chk-blur" type="checkbox" /><span>微模糊</span></label>
+        <label class="chip"><input id="chk-blur" type="checkbox" /><span>舱内微衬底</span></label>
         <label class="chip"><input id="chk-sfx" type="checkbox" /><span>8-bit音效</span></label>
-        <label class="chip"><input id="chk-stealth" type="checkbox" /><span>极简窄条</span></label>
         <label class="chip"><input id="chk-pilot" type="checkbox" /><span>体感试驾</span></label>
       </div>
       <div class="d-row actions">
-        <button id="btn-demo" class="act primary">🚀 试飞演习 5s</button>
+        <button id="btn-demo" class="act primary">🚀 半屏驾驶舱演习 5s</button>
         <button id="btn-copy" class="act">📋 复制战报</button>
         <button id="btn-reset" class="act danger">↺ 清零</button>
       </div>
-      <div id="receipt" class="receipt">今日出击：待命中 · 零干扰巡航</div>
+      <div id="receipt" class="receipt">今日出击：待命中 · 天顶半弧巡航</div>
     </div>
   </div>
   <script type="module" src="/src/main.ts"></script>

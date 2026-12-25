@@ -2,6 +2,7 @@ import { AGENTS, AgentId, drawBendingLaser, drawCyberBoss, drawCyberObstacle, dr
 import { SfxSynth } from "./sfx";
 
 export type SpecialEvent = "skill" | "mcp" | "new_session";
+export type ViewMode = "dome" | "cockpit" | "orb";
 export interface TokenPulse {
   agent: AgentId; kind: "preheat" | "usage";
   input_delta: number; output_delta: number; cache_delta: number; byte_energy: number; today_total: number;
@@ -13,23 +14,23 @@ interface Fighter {
   powerLv: number; skillT: number; mcpT: number; muzzleT: number;
   tx: Float32Array; ty: Float32Array; tHead: number; tCd: number;
 }
-interface Rect { x: number; y: number; w: number; h: number; }
+interface CanopyGeom { cx: number; rx: number; topRx: number; sideY: number; bellyY: number; exp: number; }
 
-const MAX_B = 180, MAX_O = 60, MAX_P = 260, MAX_D = 36, MAX_S = 88;
+const MAX_B = 180, MAX_O = 60, MAX_P = 260, MAX_D = 36, MAX_S = 90;
 const P_COLS = ["#FEF08A", "#F97316", "#F43F5E", "#D946EF", "#38BDF8", "#2DD4BF", "#FFFFFF"];
 const RAIN_CHARS = ["0", "1", "{", "}", "λ", ">"], BIT_CHARS = ["0", "1", "0", "1", "F", "A"];
 
 export class RaidenEngine {
   private canvas: HTMLCanvasElement; private ctx: CanvasRenderingContext2D; private sfx: SfxSynth;
   private onEvent: (ev: "boss_kill" | "add_bomb" | "callout", text?: string) => void;
-  private w = 960; private h = 600; private dpr = 1;
-  dock = "cockpit"; theater = true; manualPilot: [number, number] | null = null;
+  private w = 1280; private h = 600; private dpr = 1; private morph = 0;
+  viewMode: ViewMode = "dome"; cockpitOpen = false; manualPilot: [number, number] | null = null;
   grazeCount = 0; cacheRatio = 0; activeAgentNames = "IDLE CRUISE"; tps = 0;
   gear = 0; maxSkillT = 0; maxMcpT = 0;
 
   private fighters: Fighter[] = [];
-  private boss = { active: false, x: 480, y: -40, vx: 58, hp: 0, ghostHp: 0, maxHp: 980, hitFlash: 0, hitCd: 0, warnT: 0 };
-  private demoLeft = 0; private hitStop = 0; private bombWave = 0; private bombX = 480; private bombY = 300;
+  private boss = { active: false, x: 640, y: -40, vx: 64, hp: 0, ghostHp: 0, maxHp: 980, hitFlash: 0, hitCd: 0, warnT: 0 };
+  private demoLeft = 0; private hitStop = 0; private bombWave = 0; private bombX = 640; private bombY = 260;
   private shake = 0; private flashA = 0; private spawnCd = 0.5;
   private tpsWindow: Array<[number, number]> = [];
   private lastTick = 0; private lastRender = 0; private rafId = 0;
@@ -57,8 +58,8 @@ export class RaidenEngine {
   }
 
   syncSize(initStars = false): void {
-    const cw = Math.max(320, this.canvas.clientWidth || window.innerWidth || 960);
-    const ch = Math.max(240, this.canvas.clientHeight || window.innerHeight || 600);
+    const cw = Math.max(140, this.canvas.clientWidth || window.innerWidth || 1280);
+    const ch = Math.max(140, this.canvas.clientHeight || window.innerHeight || 600);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (!initStars && cw === this.w && ch === this.h && dpr === this.dpr) return;
     this.w = cw; this.h = ch; this.dpr = dpr;
@@ -75,9 +76,11 @@ export class RaidenEngine {
     const loop = (now: number) => {
       this.rafId = requestAnimationFrame(loop);
       if (document.hidden) return;
-      const busy = this.theater || this.demoLeft > 0 || this.boss.active || this.bombWave > 0 || this.shake > 0.15
-        || this.fighters.some((f) => f.energy > 0.15 || f.skillT > 0 || f.mcpT > 0) || this.manualPilot !== null;
-      if (now - this.lastRender < (busy ? 15 : 66)) return;
+      const targetM = (this.viewMode === "cockpit" || this.cockpitOpen || this.demoLeft > 0) ? 1 : 0;
+      const morphing = Math.abs(targetM - this.morph) > 0.005;
+      const busy = this.viewMode === "orb" || morphing || this.morph > 0.1 || this.demoLeft > 0 || this.boss.active || this.bombWave > 0
+        || this.shake > 0.15 || this.fighters.some((f) => f.energy > 0.15 || f.skillT > 0 || f.mcpT > 0) || this.manualPilot !== null;
+      if (now - this.lastRender < (busy ? 15 : 42)) return;
       const dt = Math.min(0.05, (now - this.lastTick) / 1000);
       this.lastTick = now; this.lastRender = now;
       this.syncSize(false); this.step(dt, now); this.render(now);
@@ -86,20 +89,43 @@ export class RaidenEngine {
   }
   stop(): void { cancelAnimationFrame(this.rafId); }
 
-  private playRect(): Rect {
-    if (this.theater) return { x: 14, y: 38, w: this.w - 28, h: this.h - 50 };
-    if (this.dock === "top_right") return { x: this.w - 234, y: 38, w: 222, h: 86 };
-    if (this.dock === "bottom_right") return { x: this.w - 234, y: this.h - 90, w: 222, h: 82 };
-    return { x: this.w * 0.5 - 170, y: 34, w: 340, h: 26 };
+  // Smooth interpolation between Semi-Arc Dome (m=0, ~49%W x 33.6%H) and Half-Screen Curved Cockpit (m=1, ~75%W x 54.5%H)
+  private geom(): CanopyGeom {
+    const m = this.morph, cx = this.w * 0.5;
+    const topRx = this.w * (0.325 + 0.165 * m);
+    const rx = topRx - m * 16;
+    const sideY = this.h * (0.78 * m);
+    const bellyY = this.h * (0.60 + 0.365 * m);
+    return { cx, rx, topRx, sideY, bellyY, exp: 0.60 + 0.22 * m };
+  }
+
+  private floorAt(g: CanopyGeom, x: number): number {
+    const u = Math.max(-1, Math.min(1, (x - g.cx) / Math.max(1, g.rx)));
+    return g.sideY + (g.bellyY - g.sideY) * Math.pow(Math.max(0, 1 - u * u), g.exp);
+  }
+
+  private traceCanopy(ctx: CanvasRenderingContext2D, g: CanopyGeom, closeTop = true): void {
+    ctx.beginPath();
+    ctx.moveTo(g.cx - g.topRx, 0);
+    if (g.sideY > 1) ctx.lineTo(g.cx - g.rx, g.sideY);
+    const steps = 40;
+    for (let i = 0; i <= steps; i++) {
+      const u = -1 + (2 * i) / steps;
+      const x = g.cx + u * g.rx;
+      const y = g.sideY + (g.bellyY - g.sideY) * Math.pow(Math.max(0, 1 - u * u), g.exp);
+      ctx.lineTo(x, y);
+    }
+    if (g.sideY > 1) ctx.lineTo(g.cx + g.topRx, 0);
+    if (closeTop) ctx.closePath();
   }
 
   private ensureFighter(agent: AgentId, now: number): Fighter {
     const ex = this.fighters.find((f) => f.agent === agent && f.exitT <= 0);
     if (ex) { ex.lastSeen = now; return ex; }
-    const r = this.playRect(), live = this.fighters.filter((f) => f.exitT <= 0);
+    const g = this.geom(), live = this.fighters.filter((f) => f.exitT <= 0);
     if (live.length === 1 && now - live[0].lastSeen > 15000 && live[0].agent !== agent) live[0].exitT = 0.65;
     if (live.length >= 4) live.sort((a, b) => a.lastSeen - b.lastSeen)[0].exitT = 0.55;
-    const sx = r.x + r.w * 0.5, sy = r.y + r.h + 28;
+    const sx = g.cx, sy = g.bellyY + 24;
     const f: Fighter = {
       agent, x: sx, y: sy, vx: 0, bank: 0, energy: 0, missiles: 0, shield: 0, fireCd: 0,
       lastSeen: now, enterT: 0.48, exitT: 0, powerLv: 1, skillT: 0, mcpT: 0, muzzleT: 0,
@@ -111,12 +137,12 @@ export class RaidenEngine {
   }
 
   triggerSpecialEvent(ev: SpecialEvent, agent: AgentId = "agy"): void {
-    const r = this.playRect(), f = this.ensureFighter(agent, performance.now());
+    const g = this.geom(), f = this.ensureFighter(agent, performance.now());
     f.energy = Math.max(f.energy, 38);
     const kind = ev === "skill" ? 2 : ev === "mcp" ? 3 : 4;
-    const dx = r.x + r.w * (0.3 + Math.random() * 0.4), dy = r.y + Math.min(110, r.h * 0.25);
+    const dx = g.cx + (Math.random() - 0.5) * g.rx * 0.85, dy = 74 + Math.random() * 36;
     this.spawnDrop(dx, dy, kind); this.spawnRing(dx, dy, kind === 2 ? 3 : kind === 3 ? 4 : 0, 24);
-    for (let k = 0; k < 4; k++) this.spawnObstacle(r, 1.8);
+    for (let k = 0; k < 4; k++) this.spawnObstacle(g, 1.8);
     this.onEvent("callout", ev === "skill" ? "⚡ SKILL CALL · PRISM [S]!" : ev === "mcp" ? "🔌 MCP LINK · CAPSULE [M]!" : "🆕 NEW SESSION · SUPPLY [B+]!");
   }
 
@@ -133,19 +159,23 @@ export class RaidenEngine {
   }
 
   spawnBoss(label = "WARNING // CONTEXT_CORE", hp = 980): void {
-    if (this.boss.active) return;
-    const r = this.playRect();
-    this.boss = { active: true, x: r.x + r.w * 0.5, y: r.y + 96, vx: 62, hp, ghostHp: hp, maxHp: hp, hitFlash: 0, hitCd: 0, warnT: 2.6 };
+    if (this.boss.active || this.viewMode === "orb") return;
+    const g = this.geom();
+    this.boss = { active: true, x: g.cx, y: 92, vx: 62, hp, ghostHp: hp, maxHp: hp, hitFlash: 0, hitCd: 0, warnT: 2.6 };
     this.shake = Math.max(this.shake, 3.5); this.sfx.play("boss"); this.onEvent("callout", label);
   }
 
   triggerBomb(): boolean {
     if (this.bombWave > 0.1) return false;
-    const r = this.playRect(), lead = this.fighters.find((f) => f.exitT <= 0);
-    this.bombX = lead ? lead.x : r.x + r.w * 0.5;
-    this.bombY = lead ? Math.max(r.y + r.h * 0.42, lead.y - 90) : r.y + r.h * 0.5;
-    this.bombWave = 1.0; this.shake = 9.5; this.flashA = 0.26; this.hitStop = 0.045;
-    this.sfx.play("bomb"); this.spawnBurst(this.bombX, this.bombY, 26, 0, 1.6);
+    const g = this.geom(), lead = this.fighters.find((f) => f.exitT <= 0);
+    if (this.viewMode === "orb") {
+      this.bombX = this.w * 0.5; this.bombY = 74;
+    } else {
+      this.bombX = lead ? lead.x : g.cx;
+      this.bombY = lead ? Math.max(g.bellyY * 0.42, lead.y - 80) : g.bellyY * 0.5;
+    }
+    this.bombWave = 1.0; this.shake = 9; this.flashA = 0.26; this.hitStop = 0.045;
+    this.sfx.play("bomb"); this.spawnBurst(this.bombX, this.bombY, 26, 0, 1.5);
     for (let i = 0; i < MAX_O; i++) if (this.oAct[i]) {
       this.oAct[i] = 0; this.spawnRing(this.ox[i], this.oy[i], 0, this.oRad[i] * 2.2);
       this.spawnBurst(this.ox[i], this.oy[i], 8, 0); this.spawnDrop(this.ox[i], this.oy[i], 0);
@@ -156,13 +186,13 @@ export class RaidenEngine {
   }
 
   startDemo(): void {
-    this.demoLeft = 5.4; this.spawnBoss("DEMO // CONTEXT_CORE OVERLOAD", 1650);
+    this.demoLeft = 5.6; this.spawnBoss("DEMO // CONTEXT_CORE OVERLOAD", 1650);
     const now = performance.now();
     (["claude", "agy", "codex", "cursor"] as AgentId[]).forEach((a) => {
       const f = this.ensureFighter(a, now); f.energy = 72; f.missiles = 8; f.shield = 0.88;
     });
-    const r = this.playRect();
-    this.spawnDrop(r.x + r.w * 0.36, r.y + 110, 2); this.spawnDrop(r.x + r.w * 0.64, r.y + 124, 3);
+    const g = this.geom();
+    this.spawnDrop(g.cx - g.rx * 0.28, 108, 2); this.spawnDrop(g.cx + g.rx * 0.28, 122, 3);
   }
 
   triggerCountdownClear(): void {
@@ -179,8 +209,11 @@ export class RaidenEngine {
 
   private step(dt: number, now: number): void {
     this.shake = Math.max(0, this.shake - dt * 24); this.flashA = Math.max(0, this.flashA - dt * 1.6);
+    const targetM = (this.viewMode === "cockpit" || this.cockpitOpen || this.demoLeft > 0) ? 1 : 0;
+    this.morph += (targetM - this.morph) * Math.min(1, dt * (targetM > this.morph ? 6.5 : 10.5));
+    if (Math.abs(targetM - this.morph) < 0.002) this.morph = targetM;
     if (this.hitStop > 0) { this.hitStop -= dt; return; }
-    const r = this.playRect();
+
     if (this.demoLeft > 0) {
       this.demoLeft -= dt; this.tps = 4800;
       for (const f of this.fighters) { f.energy = Math.max(f.energy, 58); f.shield = 0.85; }
@@ -192,12 +225,19 @@ export class RaidenEngine {
     this.gear = gear;
     const spd = [1.0, 1.5, 2.6, 4.0][gear];
     if (this.bombWave > 0) this.bombWave = Math.max(0, this.bombWave - dt * 1.55);
-    for (let i = 0; i < MAX_S; i++) { this.sy[i] += this.sz[i] * 32 * spd * dt; if (this.sy[i] > this.h) { this.sy[i] = 0; this.sx[i] = Math.random() * this.w; } }
-    if ((this.spawnCd -= dt * (0.8 + spd * 0.6)) <= 0) { this.spawnCd = this.theater ? 0.44 : 0.95; this.spawnObstacle(r, spd); }
+
+    if (this.viewMode === "orb") {
+      this.stepOrb(dt, now, gear, spd);
+      return;
+    }
+
+    const g = this.geom();
+    for (let i = 0; i < MAX_S; i++) { this.sy[i] += this.sz[i] * 32 * spd * dt; if (this.sy[i] > g.bellyY) { this.sy[i] = 0; this.sx[i] = g.cx + (Math.random() - 0.5) * g.topRx * 2; } }
+    if ((this.spawnCd -= dt * (0.8 + spd * 0.6)) <= 0) { this.spawnCd = 0.52 - this.morph * 0.1; this.spawnObstacle(g, spd); }
 
     const active = this.fighters.filter((f) => f.exitT <= 0).sort((a, b) => b.energy - a.energy);
-    this.activeAgentNames = active.some((f) => f.energy > 1) ? `SORTIE: ${active.length} AGENT${active.length > 1 ? "S" : ""}` : "IDLE CRUISE";
-    const baseY = r.y + Math.max(14, r.h - (this.theater ? 98 : 13)), off = [[0, 0], [-84, 26], [84, 26], [0, 56]];
+    this.activeAgentNames = active.some((f) => f.energy > 1) ? `SORTIE: ${active.length} AGENT${active.length > 1 ? "S" : ""}` : "CANOPY CRUISE";
+    const offX = [0, -76, 76, 0], offY = [0, 8, 8, 34];
     let skMax = 0, mcMax = 0;
 
     for (let idx = 0; idx < this.fighters.length; idx++) {
@@ -209,24 +249,32 @@ export class RaidenEngine {
       if (f.skillT > 0) { f.skillT = Math.max(0, f.skillT - dt); if (f.skillT > skMax) skMax = f.skillT; }
       if (f.mcpT > 0) { f.mcpT = Math.max(0, f.mcpT - dt); if (f.mcpT > mcMax) mcMax = f.mcpT; }
 
-      const rank = active.indexOf(f), [ox, oy] = off[Math.min(rank, 3)];
-      let tx = r.x + r.w * 0.5 + ox, ty = Math.min(r.y + r.h - 14, baseY + oy);
-      if (this.manualPilot && rank === 0) { tx = r.x + this.manualPilot[0] * r.w; ty = r.y + Math.max(0.22, this.manualPilot[1]) * r.h; }
-      else if (f.energy < 0.2 || rank === 0) {
+      const rank = Math.min(3, Math.max(0, active.indexOf(f)));
+      let tx = g.cx + offX[rank];
+      if (this.manualPilot && rank === 0) {
+        tx = g.cx + (this.manualPilot[0] - 0.5) * g.rx * 1.65;
+      } else if (f.energy < 0.2 || rank === 0) {
         let fx = (tx - f.x) * 0.05;
         for (let i = 0; i < MAX_O; i++) {
           if (!this.oAct[i]) continue;
-          const dy = f.y - this.oy[i]; if (dy < -20 || dy > 220) continue;
+          const dy = f.y - this.oy[i]; if (dy < -20 || dy > 200) continue;
           const dx = f.x - this.ox[i], d2 = dx * dx + dy * dy;
-          if (d2 < 5200) fx += (dx >= 0 ? 1 : -1) * (this.oRad[i] + 38) * 18 / Math.max(24, d2);
+          if (d2 < 5200) fx += (dx >= 0 ? 1 : -1) * (this.oRad[i] + 36) * 18 / Math.max(24, d2);
           const edge = Math.sqrt(d2) - (this.oRad[i] + 15);
           if (edge > 0 && edge < 9) { this.grazeCount++; this.spawnBurst((f.x + this.ox[i]) * 0.5, (f.y + this.oy[i]) * 0.5, 2, 0); }
         }
-        tx = Math.max(r.x + 22, Math.min(r.x + r.w - 22, f.x + fx * 22));
+        tx = Math.max(g.cx - g.rx * 0.78, Math.min(g.cx + g.rx * 0.78, f.x + fx * 22));
       }
+      // Follow the curved canopy floor naturally!
+      const curveFloor = this.floorAt(g, tx);
+      let ty = curveFloor - (68 + this.morph * 20) + offY[rank];
+      if (this.manualPilot && rank === 0) ty = Math.min(curveFloor - 36, Math.max(66, this.manualPilot[1] * g.bellyY));
+      ty = Math.min(curveFloor - 34, Math.max(62, ty));
+
       if (f.enterT > 0) f.enterT -= dt;
-      const k = Math.min(1, dt * (f.enterT > 0 ? 10 : 7)), nx = f.x + (tx - f.x) * k;
-      f.vx = (nx - f.x) / Math.max(0.008, dt); f.x = Math.max(r.x + 18, Math.min(r.x + r.w - 18, nx));
+      const k = Math.min(1, dt * (f.enterT > 0 ? 10 : 7.5)), nx = f.x + (tx - f.x) * k;
+      f.vx = (nx - f.x) / Math.max(0.008, dt);
+      f.x = Math.max(g.cx - g.rx * 0.82, Math.min(g.cx + g.rx * 0.82, nx));
       f.y += (ty - f.y) * k; f.bank = Math.max(-1, Math.min(1, f.vx / 160));
       if ((f.tCd -= dt) <= 0) { f.tCd = 0.032; f.tHead = (f.tHead + 1) & 3; f.tx[f.tHead] = f.x; f.ty[f.tHead] = f.y; }
       if ((f.fireCd -= dt) <= 0 && (f.energy > 0.3 || f.skillT > 0 || f.mcpT > 0)) {
@@ -246,8 +294,10 @@ export class RaidenEngine {
       this.boss.warnT = Math.max(0, this.boss.warnT - dt);
       this.boss.ghostHp += (Math.max(0, this.boss.hp) - this.boss.ghostHp) * Math.min(1, dt * 4.2);
       this.boss.x += this.boss.vx * dt;
-      if (this.boss.x < r.x + 88 || this.boss.x > r.x + r.w - 88) this.boss.vx *= -1;
-      this.boss.y = r.y + (this.theater ? 96 : 18);
+      const lim = g.rx * 0.62;
+      if (this.boss.x < g.cx - lim) { this.boss.x = g.cx - lim; this.boss.vx = Math.abs(this.boss.vx); }
+      if (this.boss.x > g.cx + lim) { this.boss.x = g.cx + lim; this.boss.vx = -Math.abs(this.boss.vx); }
+      this.boss.y = 88 + this.morph * 16;
     }
     for (let i = 0; i < MAX_B; i++) {
       if (!this.bAct[i]) continue;
@@ -260,8 +310,8 @@ export class RaidenEngine {
         }
       }
       this.bx[i] += this.bvx[i] * dt; this.by[i] += this.bvy[i] * dt;
-      if (this.by[i] < r.y - 30 || this.bx[i] < r.x - 30 || this.bx[i] > r.x + r.w + 30) { this.bAct[i] = 0; continue; }
-      if (this.boss.active && Math.abs(this.bx[i] - this.boss.x) < 68 && Math.abs(this.by[i] - this.boss.y) < 32) {
+      if (this.by[i] < -20 || this.by[i] > g.bellyY + 20 || Math.abs(this.bx[i] - g.cx) > g.topRx + 24) { this.bAct[i] = 0; continue; }
+      if (this.boss.active && Math.abs(this.bx[i] - this.boss.x) < 66 && Math.abs(this.by[i] - this.boss.y) < 30) {
         this.boss.hp -= this.bdmg[i];
         if (this.boss.hitCd <= 0) { this.boss.hitFlash = 0.04; this.boss.hitCd = 0.14; }
         this.spawnBurst(this.bx[i], this.by[i], 3, 4); this.sfx.play("hit");
@@ -277,22 +327,52 @@ export class RaidenEngine {
     for (let i = 0; i < MAX_O; i++) if (this.oAct[i]) {
       if (this.oFlash[i] > 0) this.oFlash[i] = Math.max(0, this.oFlash[i] - dt);
       this.ox[i] += this.ovx[i] * dt; this.oy[i] += this.ovy[i] * dt;
-      if (this.oy[i] > r.y + r.h + 30 || this.ox[i] < r.x - 36 || this.ox[i] > r.x + r.w + 36) this.oAct[i] = 0;
+      if (this.oy[i] > this.floorAt(g, this.ox[i]) + 18 || Math.abs(this.ox[i] - g.cx) > g.topRx) this.oAct[i] = 0;
     }
+    this.stepParticlesAndDrops(dt, g, active[0]);
+  }
+
+  private stepOrb(dt: number, now: number, gear: number, spd: number): void {
+    const ox = this.w * 0.5, oy = 74;
+    for (let i = 0; i < 28; i++) {
+      this.sy[i] += this.sz[i] * 24 * spd * dt;
+      if (this.sy[i] > oy + 52) { this.sy[i] = oy - 52; this.sx[i] = ox + (Math.random() - 0.5) * 96; }
+    }
+    const lead = this.fighters.filter((f) => f.exitT <= 0).sort((a, b) => b.lastSeen - a.lastSeen)[0] || this.ensureFighter("agy", now);
+    lead.energy = Math.max(0, lead.energy - dt * (2.2 + lead.energy * 0.2));
+    lead.shield = Math.max(0, lead.shield - dt * 0.08);
+    if (lead.skillT > 0) lead.skillT = Math.max(0, lead.skillT - dt);
+    if (lead.mcpT > 0) lead.mcpT = Math.max(0, lead.mcpT - dt);
+    if (lead.muzzleT > 0) lead.muzzleT = Math.max(0, lead.muzzleT - dt);
+    this.maxSkillT = lead.skillT; this.maxMcpT = lead.mcpT;
+    const tx = ox + Math.sin(now * 0.0024) * (8 + gear * 4), ty = oy + 8 + Math.cos(now * 0.0031) * 4;
+    lead.vx = (tx - lead.x) / Math.max(0.01, dt);
+    lead.x += (tx - lead.x) * Math.min(1, dt * 8); lead.y += (ty - lead.y) * Math.min(1, dt * 8);
+    lead.bank = Math.max(-0.8, Math.min(0.8, Math.cos(now * 0.0024) * 0.45));
+    if ((lead.fireCd -= dt) <= 0 && (lead.energy > 0.3 || gear > 0 || lead.skillT > 0)) {
+      lead.fireCd = gear >= 3 ? 0.11 : 0.2; lead.muzzleT = 0.05;
+      this.spawnBurst(lead.x, lead.y - 24, 2, gear >= 3 ? 0 : 4, 0.7);
+    }
+    for (let i = 0; i < MAX_P; i++) if (this.pAct[i]) {
+      this.px[i] += this.pvx[i] * dt; this.py[i] += this.pvy[i] * dt;
+      if ((this.pLife[i] -= dt) <= 0) this.pAct[i] = 0;
+    }
+  }
+
+  private stepParticlesAndDrops(dt: number, g: CanopyGeom, lead?: Fighter): void {
     for (let i = 0; i < MAX_P; i++) if (this.pAct[i]) {
       if (this.pKind[i] === 0) { this.pvx[i] *= 0.94; this.pvy[i] *= 0.94; }
       this.px[i] += this.pvx[i] * dt; this.py[i] += this.pvy[i] * dt;
       if ((this.pLife[i] -= dt) <= 0) this.pAct[i] = 0;
     }
-    const lead = active[0];
     for (let i = 0; i < MAX_D; i++) if (this.dAct[i]) {
       const k = this.dKind[i];
       if (k === 0) {
-        this.dx[i] += (r.x + r.w * 0.5 - this.dx[i]) * dt * 5.2; this.dy[i] += (r.y - this.dy[i]) * dt * 5.2;
-        if (this.dy[i] <= r.y + 10) { this.dAct[i] = 0; this.sfx.play("medal"); }
+        this.dx[i] += (g.cx - this.dx[i]) * dt * 5.2; this.dy[i] += (16 - this.dy[i]) * dt * 5.2;
+        if (this.dy[i] <= 24) { this.dAct[i] = 0; this.sfx.play("medal"); }
       } else {
-        if (lead && k >= 2) { this.dx[i] += (lead.x - this.dx[i]) * dt * 2.5; this.dy[i] += (lead.y - this.dy[i]) * dt * 2.5; }
-        else this.dy[i] += 62 * dt;
+        if (lead && k >= 2) { this.dx[i] += (lead.x - this.dx[i]) * dt * 2.6; this.dy[i] += (lead.y - this.dy[i]) * dt * 2.6; }
+        else this.dy[i] += 60 * dt;
         if (lead && Math.hypot(lead.x - this.dx[i], lead.y - this.dy[i]) < 32) {
           const cIdx = k === 2 ? 3 : k === 3 ? 4 : 0;
           this.dAct[i] = 0; this.sfx.play("power"); this.shake = Math.max(this.shake, 2.4);
@@ -301,7 +381,7 @@ export class RaidenEngine {
           else if (k === 2) { lead.skillT = 8.5; this.onEvent("callout", "⚡ SKILL OVERCLOCK · PLASMA CHAKRAM!"); }
           else if (k === 3) { lead.mcpT = 10.5; this.onEvent("callout", "🔌 MCP LINK · FUNNEL DRONES DEPLOYED!"); }
           else if (k === 4) { this.onEvent("add_bomb"); this.onEvent("callout", "🆕 NEW SESSION · +1 MEGA BOMB!"); }
-        } else if (this.dy[i] > r.y + r.h + 18) this.dAct[i] = 0;
+        } else if (this.dy[i] > g.bellyY + 14) this.dAct[i] = 0;
       }
     }
   }
@@ -361,12 +441,12 @@ export class RaidenEngine {
     }
   }
 
-  private spawnObstacle(r: Rect, spd: number): void {
+  private spawnObstacle(g: CanopyGeom, spd: number): void {
     for (let i = 0; i < MAX_O; i++) if (!this.oAct[i]) {
-      const mini = !this.theater && this.dock === "cockpit";
-      this.oAct[i] = 1; this.ox[i] = r.x + 26 + Math.random() * Math.max(40, r.w - 52); this.oy[i] = r.y - 8;
-      this.ovx[i] = (Math.random() - 0.5) * 32; this.ovy[i] = (mini ? 32 : 56 + Math.random() * 48) * spd * 0.72;
-      this.oRad[i] = mini ? 8 : 13 + Math.random() * 6; this.oHp[i] = this.oRad[i] * 1.45;
+      const span = g.rx * 0.78;
+      this.oAct[i] = 1; this.ox[i] = g.cx + (Math.random() - 0.5) * span * 2; this.oy[i] = -10;
+      this.ovx[i] = (Math.random() - 0.5) * 30; this.ovy[i] = (52 + Math.random() * 44) * spd * 0.7;
+      this.oRad[i] = 12 + Math.random() * 6; this.oHp[i] = this.oRad[i] * 1.45;
       this.oKind[i] = Math.floor(Math.random() * 3); this.oFlash[i] = 0; return;
     }
   }
@@ -392,51 +472,171 @@ export class RaidenEngine {
     for (let i = 0; i < MAX_D; i++) if (!this.dAct[i]) { this.dAct[i] = 1; this.dx[i] = x; this.dy[i] = y; this.dKind[i] = kind; return; }
   }
 
+  private renderOrb(now: number): void {
+    const ctx = this.ctx, ox = this.w * 0.5, oy = 74, or = 54;
+    ctx.clearRect(0, 0, this.w, this.h);
+    ctx.save();
+    // Holographic glass sphere backdrop & clipped star/fighter interior
+    const grad = ctx.createRadialGradient(ox, oy - 12, 6, ox, oy, or);
+    grad.addColorStop(0, "rgba(15, 23, 42, 0.22)");
+    grad.addColorStop(0.74, "rgba(30, 27, 75, 0.36)");
+    grad.addColorStop(1, "rgba(139, 92, 246, 0.34)");
+    ctx.beginPath(); ctx.arc(ox, oy, or, 0, 6.283); ctx.fillStyle = grad; ctx.fill();
+
+    ctx.save();
+    ctx.beginPath(); ctx.arc(ox, oy, or - 2, 0, 6.283); ctx.clip();
+    for (let i = 0; i < 28; i++) {
+      ctx.fillStyle = `rgba(186,230,253,${0.18 + (i % 3) * 0.1})`;
+      ctx.fillRect(this.sx[i], this.sy[i], 1.5, this.tps > 0 ? 4 : 1.5);
+    }
+    const lead = this.fighters.filter((f) => f.exitT <= 0).sort((a, b) => b.lastSeen - a.lastSeen)[0] || this.fighters[0];
+    if (lead) {
+      const sz = 54;
+      if (this.tps > 0 || lead.energy > 0.5) {
+        drawBendingLaser(ctx, lead.x, lead.y - 20, ox + Math.sin(now * 0.008) * 14, oy - or + 6, now, this.gear >= 3 ? 1 : 0);
+      }
+      drawThrusters(ctx, lead.agent, lead.x, lead.y, sz, lead.bank, Math.max(1, this.gear), Math.max(18, lead.energy), now, 0);
+      ctx.imageSmoothingEnabled = false;
+      ctx.save(); ctx.translate(lead.x, lead.y); ctx.rotate(lead.bank * 0.14); ctx.scale(1 - Math.abs(lead.bank) * 0.12, 1);
+      ctx.drawImage(getJetSprite(lead.agent), -sz * 0.5, -sz * 0.5, sz, sz); ctx.restore();
+      drawFighterVfx(ctx, lead.agent, lead.x, lead.y, sz, lead.bank, this.gear, lead.energy, now, 0, false, lead.muzzleT);
+    }
+    if (this.bombWave > 0) {
+      ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = `rgba(250,204,21,${this.bombWave})`; ctx.lineWidth = 6 * this.bombWave;
+      ctx.beginPath(); ctx.arc(ox, oy, (1 - this.bombWave) * or, 0, 6.283); ctx.stroke();
+    }
+    for (let i = 0; i < MAX_P; i++) if (this.pAct[i]) {
+      const u = Math.max(0, this.pLife[i] / this.pMax[i]);
+      ctx.fillStyle = P_COLS[this.pCol[i]]; ctx.globalAlpha = u;
+      ctx.fillRect(this.px[i] - 1.5, this.py[i] - 1.5, 3, 3);
+    }
+    ctx.restore();
+
+    // Outer Rotating Energy Rings & Radar Ticks
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    const ringCol = this.gear >= 3 ? "#FACC15" : this.tps > 0 ? "#38BDF8" : "#A855F7";
+    ctx.strokeStyle = "rgba(167, 139, 250, 0.48)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(ox, oy, or, 0, 6.283); ctx.stroke();
+    const spin = now * (0.0018 + this.gear * 0.0022);
+    ctx.strokeStyle = ringCol; ctx.lineWidth = 2.6;
+    for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(ox, oy, or + 2.5, spin + k * 2.094, spin + k * 2.094 + 1.05); ctx.stroke(); }
+    ctx.strokeStyle = "rgba(240, 171, 252, 0.55)"; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(ox, oy, or - 4, -spin * 1.4, -spin * 1.4 + 2.2); ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+  }
+
+  private drawCanopyHud(ctx: CanvasRenderingContext2D, g: CanopyGeom, blurBg: boolean): void {
+    const m = this.morph, od = this.gear >= 3;
+    if (blurBg) {
+      this.traceCanopy(ctx, g);
+      ctx.fillStyle = "rgba(8, 12, 26, 0.24)"; ctx.fill();
+    }
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    // Glowing Curved Canopy / Spaceship Windshield Boundary Arc (open top so it melts seamlessly into screen top edge)
+    this.traceCanopy(ctx, g, false);
+    ctx.strokeStyle = od ? "rgba(245, 158, 11, 0.22)" : "rgba(139, 92, 246, 0.2)"; ctx.lineWidth = 5.5; ctx.stroke();
+    ctx.strokeStyle = od ? "rgba(250, 204, 21, 0.65)" : "rgba(167, 139, 250, 0.52)"; ctx.lineWidth = 1.6; ctx.stroke();
+
+    // Azimuth degree ticks perpendicular to the curved canopy rim
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.45)"; ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let i = -8; i <= 8; i++) {
+      if (i === 0) continue;
+      const u = i * 0.1, x = g.cx + u * g.rx, y = this.floorAt(g, x);
+      const len = i % 2 === 0 ? 7 : 4;
+      ctx.moveTo(x, y); ctx.lineTo(x - u * 3, y - len);
+    }
+    ctx.stroke();
+
+    // Half-Screen Spaceship Cockpit Console Instruments (fade in smoothly as morph -> 1)
+    if (m > 0.08) {
+      ctx.globalAlpha = m;
+      // Side A-pillar pitch ladder ticks
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.36)"; ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let py = 70; py < g.sideY - 24; py += 48) {
+        const t = py / Math.max(1, g.sideY), lx = (g.cx - g.topRx) + (g.topRx - g.rx) * t, rx = (g.cx + g.topRx) - (g.topRx - g.rx) * t;
+        ctx.moveTo(lx + 4, py); ctx.lineTo(lx + 14, py);
+        ctx.moveTo(rx - 4, py); ctx.lineTo(rx - 14, py);
+      }
+      ctx.stroke();
+
+      // Left Curved Thrust / TPS Tachometer Gauge & Right Curved Shield Gauge hugging the lower arc
+      const segs = 10, litTps = Math.min(segs, Math.ceil((this.tps / 4200) * segs)), litSh = Math.min(segs, Math.ceil((this.cacheRatio / 100) * segs));
+      for (let s = 0; s < segs; s++) {
+        const uL = -0.82 + s * 0.046, uR = 0.82 - s * 0.046;
+        const xL = g.cx + uL * g.rx, yL = this.floorAt(g, xL) - 14;
+        const xR = g.cx + uR * g.rx, yR = this.floorAt(g, xR) - 14;
+        ctx.fillStyle = s < litTps ? (s >= 7 ? "#FACC15" : "#D946EF") : "rgba(148,163,184,0.18)";
+        ctx.fillRect(xL - 7, yL - 2.5, 13, 4.5);
+        ctx.fillStyle = s < litSh ? "#22D3EE" : "rgba(148,163,184,0.18)";
+        ctx.fillRect(xR - 6, yR - 2.5, 13, 4.5);
+      }
+      ctx.font = "bold 9.5px ui-monospace, monospace"; ctx.textBaseline = "middle";
+      const lxLbl = g.cx - 0.58 * g.rx, rxLbl = g.cx + 0.58 * g.rx;
+      ctx.fillStyle = "#F5D0FE"; ctx.textAlign = "center";
+      ctx.fillText(`THRUST // GEAR ${this.gear}`, lxLbl, this.floorAt(g, lxLbl) - 27);
+      ctx.fillStyle = "#A5F3FC";
+      ctx.fillText(`CACHE SHIELD ${this.cacheRatio}%`, rxLbl, this.floorAt(g, rxLbl) - 27);
+    }
+    ctx.restore();
+
+    // Curved Belly Telemetry Readout (clean high-contrast text hugging the bottom of the arc)
+    ctx.save();
+    ctx.font = `bold ${m > 0.5 ? 10.5 : 9.5}px ui-monospace, monospace`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const ty = g.bellyY - (m > 0.5 ? 16 : 12);
+    const txt = m > 0.5
+      ? `◈ SPACESHIP COCKPIT · ${this.activeAgentNames}  │  GRAZE ×${this.grazeCount} ◈`
+      : `${this.activeAgentNames} · SHIELD ${this.cacheRatio}% · GRAZE ×${this.grazeCount}`;
+    ctx.fillStyle = "rgba(0,0,0,0.85)"; ctx.fillText(txt, g.cx + 1, ty + 1);
+    ctx.fillStyle = "rgba(226,232,240,0.92)"; ctx.fillText(txt, g.cx, ty);
+    ctx.restore();
+  }
+
   private render(now: number): void {
-    const ctx = this.ctx, r = this.playRect();
-    ctx.clearRect(0, 0, this.w, this.h); ctx.save();
+    if (this.viewMode === "orb") { this.renderOrb(now); return; }
+    const ctx = this.ctx, g = this.geom();
+    ctx.clearRect(0, 0, this.w, this.h);
+    ctx.save();
     if (this.shake > 0.15) ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
 
-    if (this.theater) {
-      ctx.strokeStyle = this.gear >= 3 ? "rgba(250, 204, 21, 0.38)" : "rgba(139, 92, 246, 0.3)"; ctx.lineWidth = 1.4;
-      const b = 18; ctx.beginPath();
-      ctx.moveTo(r.x, r.y + b); ctx.lineTo(r.x, r.y); ctx.lineTo(r.x + b, r.y);
-      ctx.moveTo(r.x + r.w - b, r.y); ctx.lineTo(r.x + r.w, r.y); ctx.lineTo(r.x + r.w, r.y + b);
-      ctx.moveTo(r.x, r.y + r.h - b); ctx.lineTo(r.x, r.y + r.h); ctx.lineTo(r.x + b, r.y + r.h);
-      ctx.moveTo(r.x + r.w - b, r.y + r.h); ctx.lineTo(r.x + r.w, r.y + r.h); ctx.lineTo(r.x + r.w, r.y + r.h - b);
-      for (let ty = r.y + 88; ty < r.y + r.h - 60; ty += 64) { ctx.moveTo(r.x, ty); ctx.lineTo(r.x + 6, ty); ctx.moveTo(r.x + r.w, ty); ctx.lineTo(r.x + r.w - 6, ty); }
-      ctx.stroke();
-    } else if (this.dock === "cockpit") {
-      ctx.strokeStyle = "rgba(167, 139, 250, 0.3)"; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(this.w * 0.5 - 156, 60.5); ctx.lineTo(this.w * 0.5 + 156, 60.5); ctx.stroke();
-    }
+    this.drawCanopyHud(ctx, g, document.body.classList.contains("bg-blur"));
+
+    // Clip all battlefield stars, chips, fighters & beams strictly inside the curved canopy!
+    ctx.save();
+    this.traceCanopy(ctx, g);
+    ctx.clip();
 
     ctx.font = "10px ui-monospace, monospace";
     for (let i = 0; i < MAX_S; i++) {
-      if (i % 6 === 0 && this.theater) { ctx.fillStyle = "rgba(56,189,248,0.13)"; ctx.fillText(RAIN_CHARS[i % 6], this.sx[i], this.sy[i]); }
+      if (i % 6 === 0) { ctx.fillStyle = "rgba(56,189,248,0.13)"; ctx.fillText(RAIN_CHARS[i % 6], this.sx[i], this.sy[i]); }
       else if (i % 2 === 0) { ctx.fillStyle = `rgba(226,232,240,${0.12 + this.sz[i] * 0.13})`; ctx.fillRect(this.sx[i], this.sy[i], this.sz[i], this.sz[i] * (this.tps > 800 ? 2.5 : 1)); }
     }
     for (let i = 0; i < MAX_O; i++) if (this.oAct[i]) drawCyberObstacle(ctx, this.ox[i], this.oy[i], this.oRad[i], this.oKind[i], i, this.oFlash[i] > 0, now);
-    if (this.boss.active) drawCyberBoss(ctx, this.boss.x, this.boss.y, this.theater ? 136 : 52, this.theater ? 48 : 22, this.boss.hp / this.boss.maxHp, this.boss.ghostHp / this.boss.maxHp, this.boss.hitFlash > 0, this.boss.warnT, r.x, r.w, now);
+    if (this.boss.active) drawCyberBoss(ctx, this.boss.x, this.boss.y, 128 + this.morph * 18, 46, this.boss.hp / this.boss.maxHp, this.boss.ghostHp / this.boss.maxHp, this.boss.hitFlash > 0, this.boss.warnT, g.cx - g.rx * 0.85, g.rx * 1.7, now);
 
     const active = this.fighters.filter((f) => f.exitT <= 0);
     if (active.length >= 2 && active[0].energy > 14 && active[1].energy > 14) drawSynergyArc(ctx, active[0].x, active[0].y, active[1].x, active[1].y, now);
 
     ctx.imageSmoothingEnabled = false;
-    const sz = this.theater ? 42 : 22;
+    const sz = 38 + Math.round(this.morph * 6);
     for (let fi = 0; fi < this.fighters.length; fi++) {
       const f = this.fighters[fi], meta = AGENTS[f.agent] || AGENTS.custom;
       if (meta.weapon === "laser" && (f.energy > 1.2 || f.skillT > 0) && f.exitT <= 0) {
         const ti = this.findNearest(f.x, f.y - 16);
-        drawBendingLaser(ctx, f.x, f.y - 16, ti === 999 ? this.boss.x : ti >= 0 ? this.ox[ti] : f.x, ti === 999 ? this.boss.y : ti >= 0 ? this.oy[ti] : r.y + 6, now, this.gear >= 3 ? 1 : 0);
+        drawBendingLaser(ctx, f.x, f.y - 16, ti === 999 ? this.boss.x : ti >= 0 ? this.ox[ti] : f.x, ti === 999 ? this.boss.y : ti >= 0 ? this.oy[ti] : 16, now, this.gear >= 3 ? 1 : 0);
       }
       if ((this.gear >= 3 || f.enterT > 0 || f.skillT > 0) && f.exitT <= 0) {
         const ghost = getJetSprite(f.agent, true);
         ctx.save(); ctx.globalCompositeOperation = "lighter";
-        for (let g = 1; g <= 3; g++) {
-          const slot = (f.tHead - g + 4) & 3, gs = sz * (1 - g * 0.06);
-          ctx.globalAlpha = 0.24 - g * 0.06;
-          ctx.drawImage(ghost, f.tx[slot] - gs * 0.5, f.ty[slot] - gs * 0.5 + g * 5, gs, gs);
+        for (let gh = 1; gh <= 3; gh++) {
+          const slot = (f.tHead - gh + 4) & 3, gs = sz * (1 - gh * 0.06);
+          ctx.globalAlpha = 0.24 - gh * 0.06;
+          ctx.drawImage(ghost, f.tx[slot] - gs * 0.5, f.ty[slot] - gs * 0.5 + gh * 5, gs, gs);
         }
         ctx.restore();
       }
@@ -453,7 +653,7 @@ export class RaidenEngine {
           const ang = now * 0.0055, ti = this.findNearest(f.x, f.y);
           const lx = ti === 999 ? this.boss.x : ti >= 0 ? this.ox[ti] : f.x, ly = ti === 999 ? this.boss.y : ti >= 0 ? this.oy[ti] : f.y - 100;
           for (const s of [-1, 1]) {
-            const dx = f.x + Math.cos(ang) * 34 * s, dy = f.y + Math.sin(ang) * 15 * s - 2;
+            const dx = f.x + Math.cos(ang) * 32 * s, dy = f.y + Math.sin(ang) * 14 * s - 2;
             if (ti >= 0) { ctx.strokeStyle = "rgba(34,211,238,0.4)"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(dx, dy); ctx.lineTo(lx, ly); ctx.stroke(); }
             ctx.save(); ctx.translate(dx, dy); ctx.rotate(Math.atan2(ly - dy, lx - dx) + Math.PI * 0.5);
             ctx.fillStyle = "#06B6D4"; ctx.beginPath(); ctx.moveTo(0, -7.5); ctx.lineTo(7.5, 4); ctx.lineTo(0, 1.2); ctx.lineTo(-7.5, 4); ctx.closePath(); ctx.fill();
@@ -465,7 +665,7 @@ export class RaidenEngine {
       if (this.manualPilot && active[0] === f) { ctx.strokeStyle = "#38BDF8"; ctx.lineWidth = 1.5; ctx.setLineDash([5, 3]); ctx.beginPath(); ctx.arc(f.x, f.y, sz * 0.82, 0, 6.28); ctx.stroke(); ctx.setLineDash([]); }
       ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.bank * 0.11); ctx.scale(1 - Math.abs(f.bank) * 0.15, 1);
       ctx.drawImage(getJetSprite(f.agent), -sz * 0.5, -sz * 0.5, sz, sz); ctx.restore();
-      if (f.exitT <= 0) drawFighterVfx(ctx, f.agent, f.x, f.y, sz, f.bank, this.gear, f.energy, now, fi, this.theater, f.muzzleT);
+      if (f.exitT <= 0) drawFighterVfx(ctx, f.agent, f.x, f.y, sz, f.bank, this.gear, f.energy, now, fi, true, f.muzzleT);
     }
     for (let i = 0; i < MAX_D; i++) if (this.dAct[i]) drawDrop(ctx, this.dx[i], this.dy[i], this.dKind[i], now);
 
@@ -499,9 +699,9 @@ export class RaidenEngine {
       }
     }
     if (this.bombWave > 0) {
-      const w = this.bombWave, pw = 32 * w * w + 3, maxR = Math.hypot(r.w, r.h) * 0.65;
-      ctx.fillStyle = `rgba(245,158,11,${w * 0.44})`; ctx.fillRect(this.bombX - pw, r.y, pw * 2, r.h); ctx.fillRect(r.x, this.bombY - pw * 0.75, r.w, pw * 1.5);
-      ctx.fillStyle = `rgba(255,255,255,${w * 0.86})`; ctx.fillRect(this.bombX - pw * 0.28, r.y, pw * 0.56, r.h); ctx.fillRect(r.x, this.bombY - pw * 0.22, r.w, pw * 0.44);
+      const w = this.bombWave, pw = 32 * w * w + 3, maxR = g.rx * 1.1;
+      ctx.fillStyle = `rgba(245,158,11,${w * 0.44})`; ctx.fillRect(this.bombX - pw, 0, pw * 2, g.bellyY); ctx.fillRect(g.cx - g.topRx, this.bombY - pw * 0.75, g.topRx * 2, pw * 1.5);
+      ctx.fillStyle = `rgba(255,255,255,${w * 0.86})`; ctx.fillRect(this.bombX - pw * 0.28, 0, pw * 0.56, g.bellyY); ctx.fillRect(g.cx - g.topRx, this.bombY - pw * 0.22, g.topRx * 2, pw * 0.44);
       ctx.strokeStyle = `rgba(56,189,248,${w * 0.82})`; ctx.lineWidth = 4.2 * w; ctx.beginPath(); ctx.arc(this.bombX, this.bombY, (1 - w) * maxR, 0, 6.28); ctx.stroke();
       ctx.strokeStyle = `rgba(253,224,71,${w * 0.95})`; ctx.lineWidth = 10 * w; ctx.beginPath(); ctx.arc(this.bombX, this.bombY, Math.max(2, (0.94 - w) * maxR * 0.76), 0, 6.28); ctx.stroke();
     }
@@ -518,7 +718,8 @@ export class RaidenEngine {
         ctx.fillStyle = "#FFFFFF"; ctx.fillRect(this.px[i] - 1, this.py[i] - 1, 2, 2);
       }
     }
-    if (this.flashA > 0) { ctx.globalAlpha = this.flashA; ctx.fillStyle = "#FEF08A"; ctx.fillRect(r.x, r.y, r.w, r.h); }
-    ctx.restore(); ctx.restore();
+    if (this.flashA > 0) { ctx.globalAlpha = this.flashA; ctx.fillStyle = "#FEF08A"; ctx.fillRect(0, 0, this.w, this.h); }
+    ctx.restore();
+    ctx.restore();
   }
 }
