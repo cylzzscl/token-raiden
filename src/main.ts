@@ -29,7 +29,7 @@ const sfx = new SfxSynth();
 let displayedNum = 0, quotaCleared = false, calloutTimer = 0;
 const skills: [number, number, number] = [2, 2, 2]; // 3 player skill charges accumulated via tasks & new sessions
 const lastMs: [number, number, number] = [0, 0, 0];
-let previewLastTask = 0, previewLastInput = performance.now();
+let previewLastTask = -Infinity, previewLastInput = performance.now();
 
 function showCallout(text: string): void {
   const el = $("callout"); el.textContent = text; el.classList.add("show");
@@ -99,8 +99,7 @@ function applyConfig(): void {
   document.body.classList.toggle("countdown", c.countdown_mode && c.target_tokens > 0);
   $("orb-ui").classList.toggle("hidden", vm !== "orb");
   engine.viewMode = vm;
-  if (vm === "cockpit") engine.cockpitOpen = true;
-  else if (vm === "dome" && !isTauri) engine.cockpitOpen = false;
+  if (vm !== "dome" || !isTauri) engine.cockpitOpen = vm === "cockpit";
   sfx.enabled = c.sfx_enabled;
   window.setTimeout(() => engine.syncSize(false), 30);
   $<HTMLInputElement>("chk-sfx").checked = c.sfx_enabled;
@@ -231,7 +230,13 @@ function wireUI(): void {
   }
 }
 
+function hudText(id: string, value: string): void {
+  const el = $(id);
+  if (el.textContent !== value) el.textContent = value;
+}
+
 window.setInterval(() => {
+  if (document.hidden) return;
   const cur = activeCount(), c = state.config;
   if (!isTauri && c.view_mode === "dome") {
     const now = performance.now();
@@ -240,17 +245,17 @@ window.setInterval(() => {
   let target = cur;
   if (c.countdown_mode && c.target_tokens > 0) {
     const rem = c.target_tokens - cur;
-    $("tok-icon").textContent = rem >= 0 ? "🎯" : "🔥"; $("tok-unit").textContent = rem >= 0 ? "LEFT" : "OVER";
+    hudText("tok-icon", rem >= 0 ? "🎯" : "🔥"); hudText("tok-unit", rem >= 0 ? "LEFT" : "OVER");
     target = Math.abs(rem); $("progress-fill").style.width = `${Math.min(100, (cur / c.target_tokens) * 100).toFixed(1)}%`;
-  } else { $("tok-icon").textContent = c.net_mode ? "🔥" : "⚡"; $("tok-unit").textContent = c.net_mode ? "NET" : "TOK"; }
+  } else { hudText("tok-icon", c.net_mode ? "🔥" : "⚡"); hudText("tok-unit", c.net_mode ? "NET" : "TOK"); }
   displayedNum += (target - displayedNum) * 0.34;
   if (Math.abs(target - displayedNum) < 2) displayedNum = target;
-  $("tok-num").textContent = fmt(displayedNum);
+  hudText("tok-num", fmt(displayedNum));
   const tpsStr = engine.tps >= 1000 ? `${(engine.tps / 1000).toFixed(1)}k/s` : `${engine.tps}/s`;
-  $("tps-pill").textContent = tpsStr;
-  $("orb-tok").textContent = `⚡ ${fmtShort(displayedNum)}`;
-  $("orb-tps").textContent = tpsStr;
-  document.body.dataset.gear = String(engine.gear);
+  hudText("tps-pill", tpsStr);
+  hudText("orb-tok", `⚡ ${fmtShort(displayedNum)}`);
+  hudText("orb-tps", tpsStr);
+  if (document.body.dataset.gear !== String(engine.gear)) document.body.dataset.gear = String(engine.gear);
   $("tag-pilot").classList.toggle("hidden", engine.manualPilot === null);
   const sk = $("tag-skill"), mc = $("tag-mcp"), od = $("tag-od");
   sk.classList.toggle("hidden", engine.maxSkillT <= 0.05);

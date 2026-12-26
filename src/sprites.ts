@@ -1,214 +1,125 @@
 export type AgentId = "claude" | "agy" | "codex" | "wb" | "gemini" | "cursor" | "cline" | "custom";
 
 export interface AgentMeta {
-  code: string; tag: string; name: string; color: string; hi: string; shade: string; dark: string;
-  accent: string; core: string; thrusters: number[]; wingTip: [number, number];
+  code: string; name: string; color: string; hi: string; shade: string; dark: string;
+  accent: string; core: string; wingTip: [number, number];
   weapon: "vulcan" | "laser" | "rail" | "swarm" | "wave" | "pulse";
 }
 
 export const AGENTS: Record<AgentId, AgentMeta> = {
-  claude: { code: "CLAUDE", tag: "CC",   name: "Claude Code", color: "#E07A5F", hi: "#FED7AA", shade: "#9A3412", dark: "#1C0A05", accent: "#FDE68A", core: "#FBBF24", thrusters: [-5.2, 5.2], wingTip: [20, 6],  weapon: "vulcan" },
-  agy:    { code: "NEON",   tag: "NEON", name: "Antigravity", color: "#8B5CF6", hi: "#E9D5FF", shade: "#4C1D95", dark: "#120726", accent: "#38BDF8", core: "#F0ABFC", thrusters: [-4.0, 4.0], wingTip: [21, -7], weapon: "laser" },
-  codex:  { code: "CODEX",  tag: "CDX",  name: "Codex",       color: "#10B981", hi: "#A7F3D0", shade: "#065F46", dark: "#031C15", accent: "#6EE7B7", core: "#ECFDF5", thrusters: [-4.2, 4.2], wingTip: [19, 4],  weapon: "rail" },
-  cursor: { code: "CURSOR", tag: "CSR",  name: "Cursor",      color: "#64748B", hi: "#FFFFFF", shade: "#1E293B", dark: "#020617", accent: "#38BDF8", core: "#E0F2FE", thrusters: [-4.6, 4.6], wingTip: [20, 8],  weapon: "swarm" },
-  wb:     { code: "WB",     tag: "WB",   name: "WorkBuddy",   color: "#22C55E", hi: "#BBF7D0", shade: "#15803D", dark: "#041E0E", accent: "#2DD4BF", core: "#BEF264", thrusters: [-10.5, 10.5], wingTip: [21, 3], weapon: "wave" },
-  gemini: { code: "GEMINI", tag: "GEM",  name: "Gemini CLI",  color: "#6366F1", hi: "#E0F2FE", shade: "#6D28D9", dark: "#0F172A", accent: "#38BDF8", core: "#F5D0FE", thrusters: [-3.8, 3.8], wingTip: [22, -1], weapon: "pulse" },
-  cline:  { code: "CLINE",  tag: "CLN",  name: "Cline/Roo",   color: "#6366F1", hi: "#E0E7FF", shade: "#3730A3", dark: "#0F172A", accent: "#FB7185", core: "#FFE4E6", thrusters: [-4.2, 4.2], wingTip: [19, 5],  weapon: "pulse" },
-  custom: { code: "CUSTOM", tag: "AI",   name: "Custom",      color: "#94A3B8", hi: "#F8FAFC", shade: "#334155", dark: "#0F172A", accent: "#C084FC", core: "#F8FAFC", thrusters: [-4.2, 4.2], wingTip: [19, 5],  weapon: "pulse" },
+  claude: { code: "CLAUDE", name: "Claude Code", color: "#E07A5F", hi: "#FED7AA", shade: "#9A3412", dark: "#1C0A05", accent: "#FDE68A", core: "#FBBF24", wingTip: [21, 7],  weapon: "vulcan" },
+  agy:    { code: "AGY",    name: "Antigravity", color: "#8B5CF6", hi: "#E9D5FF", shade: "#4C1D95", dark: "#120726", accent: "#38BDF8", core: "#F0ABFC", wingTip: [21, -9], weapon: "laser" },
+  codex:  { code: "CODEX",  name: "Codex",       color: "#10B981", hi: "#A7F3D0", shade: "#065F46", dark: "#031C15", accent: "#6EE7B7", core: "#ECFDF5", wingTip: [20, 5],  weapon: "rail" },
+  cursor: { code: "CURSOR", name: "Cursor",      color: "#64748B", hi: "#FFFFFF", shade: "#1E293B", dark: "#020617", accent: "#38BDF8", core: "#E0F2FE", wingTip: [20, 8],  weapon: "swarm" },
+  wb:     { code: "WB",     name: "WorkBuddy",   color: "#22C55E", hi: "#BBF7D0", shade: "#15803D", dark: "#041E0E", accent: "#2DD4BF", core: "#BEF264", wingTip: [21, 3], weapon: "wave" },
+  gemini: { code: "GEMINI", name: "Gemini CLI",  color: "#6366F1", hi: "#E0F2FE", shade: "#6D28D9", dark: "#0F172A", accent: "#38BDF8", core: "#F5D0FE", wingTip: [22, -1], weapon: "pulse" },
+  cline:  { code: "CLINE",  name: "Cline/Roo",   color: "#6366F1", hi: "#E0E7FF", shade: "#3730A3", dark: "#0F172A", accent: "#FB7185", core: "#FFE4E6", wingTip: [19, 5],  weapon: "pulse" },
+  custom: { code: "CUSTOM", name: "Custom",      color: "#94A3B8", hi: "#F8FAFC", shade: "#334155", dark: "#0F172A", accent: "#C084FC", core: "#F8FAFC", wingTip: [19, 5],  weapon: "pulse" },
 };
 
-type Pt = [number, number];
-// Wing half-polygons [x>=0, y] (mirrored with 3D roll foreshortening!)
-const WINGS: Record<string, Pt[]> = {
-  claude: [[3, -13], [9, -10], [7, -6], [20, 4], [20, 9], [12, 8], [8, 14], [3, 11]],
-  agy:    [[3, -8], [10, -2], [21, -9], [22, -4], [14, 9], [8, 14], [3, 10]],
-  codex:  [[3, -11], [13, -6], [19, 2], [18, 8], [11, 13], [4, 10]],
-  cursor: [[0, -22], [20, 7], [18, 11], [10, 8], [5, 14], [0, 10]],
-  wb:     [[3, -7], [9, -5], [9, -18], [13, -15], [13, -2], [21, 2], [19, 7], [13, 6], [13, 16], [9, 16], [9, 5], [3, 6]],
-  gemini: [[2, -8], [9, -5], [22, -1], [9, 4], [13, 13], [5, 10], [2, 13]],
+// One mirrored half-wing and one cockpit insignia per airframe, rasterized once at 3×.
+const wings: Record<AgentId, string> = {
+  claude: "M4 -14L10 -9 9 -5 21 4 21 10 14 9 9 15 4 10Z",
+  agy: "M4 -12L10 -2 21 -10 20 -2 12 12 5 15Z",
+  codex: "M4 -17L9 -9 10 -4 20 3 20 8 13 6 11 15 5 11Z",
+  cursor: "M3 -18L20 7 19 12 10 7 6 14 3 10Z",
+  wb: "M4 -8L9 -4 11 -16 14 -12 14 -2 21 3 20 7 14 6 12 15 5 10Z",
+  gemini: "M3 -14Q8 -3 22 -1Q12 2 12 13L4 9Z",
+  cline: "M4 -10L12 -8 12 -2 19 2 19 9 12 9 9 14 4 10Z",
+  custom: "M4 -12L19 5 16 10 10 6 7 13 4 10Z",
 };
-
-function poly(ctx: CanvasRenderingContext2D, pts: Pt[], sx = 1, syOff = 0, shiftX = 0): void {
-  ctx.beginPath();
-  for (let i = 0; i < pts.length; i++) {
-    const px = pts[i][0] * sx + shiftX, py = pts[i][1] + Math.abs(pts[i][0]) * syOff;
-    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-}
-
-export function drawVectorJet(
-  ctx: CanvasRenderingContext2D, agent: AgentId, x: number, y: number, sz: number,
-  bank: number, gear: number, energy: number, t: number, idx: number, muzzleT: number, ghost = false,
-): void {
-  const m = AGENTS[agent] || AGENTS.custom, sc = sz / 44;
-  const sL = -(1 + bank * 0.16), sR = 1 - bank * 0.16; // 3D roll perspective foreshortening
-  const tiltL = -bank * 0.11, tiltR = bank * 0.11, spX = bank * 2.1;
-  const wPts = WINGS[agent] || WINGS.gemini;
-
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(bank * 0.16);
-  ctx.scale(sc, sc);
-
-  if (ghost) {
-    ctx.fillStyle = "rgba(250, 204, 21, 0.35)";
-    poly(ctx, wPts, sL, tiltL, spX); ctx.fill();
-    poly(ctx, wPts, sR, tiltR, spX); ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  // 1. Soft holographic ambient underglow (ensures vivid separation on any 4K wallpaper or IDE)
-  ctx.save();
-  ctx.globalCompositeOperation = "lighter";
-  const aura = ctx.createRadialGradient(0, 2, 2, 0, 2, 24);
-  aura.addColorStop(0, m.color + "55"); aura.addColorStop(0.6, m.accent + "22"); aura.addColorStop(1, "rgba(0,0,0,0)");
-  ctx.fillStyle = aura; ctx.beginPath(); ctx.arc(0, 2, 24, 0, 6.283); ctx.fill();
-
-  // 2. Twin supersonic shock-diamond ion thruster plumes
-  const pLen = (11 + gear * 8 + Math.min(9, energy * 0.12)) * (0.88 + Math.sin(t * 0.05 + idx) * 0.16);
-  const pCol = gear >= 3 ? "#F59E0B" : gear === 2 ? m.accent : m.color;
-  for (const tx of m.thrusters) {
-    const nx = tx * (1 - Math.abs(bank) * 0.14) + spX * 0.5, ny = 14;
-    const pg = ctx.createLinearGradient(nx, ny, nx, ny + pLen);
-    pg.addColorStop(0, "#FFFFFF"); pg.addColorStop(0.35, pCol); pg.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = pg;
-    ctx.beginPath(); ctx.moveTo(nx - 3.6, ny); ctx.quadraticCurveTo(nx, ny + pLen * 1.15, nx, ny + pLen); ctx.quadraticCurveTo(nx, ny + pLen * 1.15, nx + 3.6, ny); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = "#FFFFFF";
-    ctx.beginPath(); ctx.moveTo(nx - 1.5, ny); ctx.lineTo(nx + 1.5, ny); ctx.lineTo(nx, ny + pLen * 0.62); ctx.closePath(); ctx.fill();
-    if (gear >= 2) {
-      ctx.fillStyle = "#FEF08A";
-      ctx.beginPath(); ctx.ellipse(nx, ny + pLen * 0.34, 2.2, 1.1, 0, 0, 6.283); ctx.fill();
-    }
-  }
-  ctx.restore();
-
-  // 3. Port & Starboard 3D-shaded metallic wings
+const insignia: Record<AgentId, string> = {
+  claude: "M0 -6V6M-6 0H6M-3 -5L3 5M-5 -3L5 3M-5 3L5 -3M-3 5L3 -5",
+  agy: "M-5 4Q-3 4 -1 -4Q0 -7 1 -4Q3 4 5 4",
+  codex: "M-4 -3L-1 0 -4 3M1 3H5",
+  cursor: "M0 -5L5 -2V3L0 6 -5 3V-2ZM-5 -2L0 1 5 -2M0 1V6M0 1L-3 -3",
+  wb: "M-5 -3L-3 4 0 -1 3 4 5 -3",
+  gemini: "M0 -5Q1 -1 5 0Q1 1 0 5Q-1 1 -5 0Q-1 -1 0 -5Z",
+  cline: "M-5 3V-1Q-5 -4 -2 -4H2Q5 -4 5 -1V3M-2 -1V1M2 -1V1",
+  custom: "M-2 -3L-5 0 -2 3M2 -3L5 0 2 3",
+};
+const hulls = new Map<AgentMeta, HTMLCanvasElement>();
+function makeHull(agent: AgentId, m: AgentMeta) {
+  const image = document.createElement("canvas");
+  image.width = image.height = 156;
+  const c = image.getContext("2d")!;
+  c.scale(3, 3); c.translate(26, 26); c.lineJoin = c.lineCap = "round";
+  const paint = (path: string, fill: string | CanvasGradient, edge = fill, weight = 0.6) => {
+    const p = new Path2D(path);
+    c.fillStyle = fill; c.fill(p); c.strokeStyle = edge; c.lineWidth = weight; c.stroke(p);
+  };
+  const enamel = c.createLinearGradient(0, -10, 0, 12);
+  enamel.addColorStop(0, m.hi); enamel.addColorStop(0.42, m.color); enamel.addColorStop(1, m.dark);
   for (const side of [-1, 1]) {
-    const sx = side < 0 ? sL : sR, slp = side < 0 ? tiltL : tiltR;
-    const wg = ctx.createLinearGradient(spX, -18, side * 22, 14);
-    if (agent === "cursor") {
-      wg.addColorStop(0, side < 0 ? "#FFFFFF" : "#475569");
-      wg.addColorStop(0.55, side < 0 ? "#CBD5E1" : "#1E293B");
-      wg.addColorStop(1, "#020617");
-    } else if (agent === "gemini") {
-      wg.addColorStop(0, "#38BDF8"); wg.addColorStop(0.5, "#818CF8"); wg.addColorStop(1, "#C084FC");
-    } else {
-      const lit = (side < 0 && bank > -0.1) || (side > 0 && bank < -0.15);
-      wg.addColorStop(0, lit ? m.hi : m.color);
-      wg.addColorStop(0.55, m.color);
-      wg.addColorStop(1, m.shade);
-    }
-    poly(ctx, wPts, sx, slp, spX * 0.6);
-    ctx.fillStyle = wg; ctx.fill();
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = m.dark; ctx.lineWidth = 1.6; ctx.stroke();
-    ctx.strokeStyle = m.accent; ctx.lineWidth = 0.95; ctx.stroke();
+    c.save(); c.scale(side, 1);
+    paint(wings[agent], m.shade, m.dark, 2.5);
+    paint(wings[agent], enamel, m.hi, 0.9);
+    const [x, y] = m.wingTip;
+    paint(`M6 -3L${x} ${y} 10 6 6 11Z`, m.color);
+    paint(`M8 2L${x} ${y} 11 4Z`, m.hi);
+    c.fillStyle = "white"; c.fillRect(x - 1.7, y - 1, 1.6, 2);
+    paint("M4 4L9 1 10 14 5 17Z", m.dark, m.accent);
+    paint("M6 6L9 3 8 12 6 13Z", m.color);
+    c.fillStyle = m.core; c.fillRect(4, 15, 4, 2);
+    c.restore();
   }
-
-  // 4. Sculpted supersonic central fuselage & brand weapon barrels
-  const fg = ctx.createLinearGradient(-6 + spX, -22, 6 + spX, 16);
-  fg.addColorStop(0, m.hi); fg.addColorStop(0.45, m.color); fg.addColorStop(1, m.dark);
-  ctx.fillStyle = fg;
-  ctx.beginPath();
-  if (agent === "codex") { // Split railgun lance nose
-    ctx.moveTo(spX - 3.6, -23); ctx.lineTo(spX - 1.5, -20); ctx.lineTo(spX - 1.5, -5);
-    ctx.lineTo(spX + 1.5, -5); ctx.lineTo(spX + 1.5, -20); ctx.lineTo(spX + 3.6, -23);
-    ctx.lineTo(spX + 5.5, 4); ctx.lineTo(spX + 3.8, 16); ctx.lineTo(spX - 3.8, 16); ctx.lineTo(spX - 5.5, 4);
-  } else if (agent === "agy") { // Twin plasma prong nose
-    ctx.moveTo(spX - 2.6, -23); ctx.lineTo(spX, -15); ctx.lineTo(spX + 2.6, -23);
-    ctx.lineTo(spX + 5.2, -3); ctx.lineTo(spX + 4.2, 15); ctx.lineTo(spX - 4.2, 15); ctx.lineTo(spX - 5.2, -3);
-  } else {
-    ctx.moveTo(spX, -24); ctx.lineTo(spX + 4.8, -6); ctx.lineTo(spX + 5.4, 9);
-    ctx.lineTo(spX + 3.5, 16); ctx.lineTo(spX - 3.5, 16); ctx.lineTo(spX - 5.4, 9); ctx.lineTo(spX - 4.8, -6);
-  }
-  ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = m.accent; ctx.lineWidth = 0.85; ctx.stroke();
-
-  if (agent === "claude") { // Twin Vulcan rotary gun barrels
-    ctx.fillStyle = "#FED7AA";
-    ctx.fillRect(spX - 5.2, -21, 1.8, 8); ctx.fillRect(spX + 3.4, -21, 1.8, 8);
-  }
-
-  // 5. Teardrop obsidian-neon glass cockpit canopy + specular glint
-  const cg = ctx.createLinearGradient(spX - 2, -13, spX + 2.5, 3);
-  cg.addColorStop(0, "#FFFFFF"); cg.addColorStop(0.3, m.accent); cg.addColorStop(1, "#090D16");
-  ctx.fillStyle = cg;
-  ctx.beginPath(); ctx.ellipse(spX, -4.5, 2.5, 7.2, 0, 0, 6.283); ctx.fill();
-  ctx.fillStyle = "#FFFFFF";
-  ctx.beginPath(); ctx.ellipse(spX - 0.7, -7, 0.85, 3.1, -0.12, 0, 6.283); ctx.fill();
-
-  // 6. Additive energy reactor core, wingtip strobes & muzzle flare
-  ctx.save(); ctx.globalCompositeOperation = "lighter";
-  ctx.fillStyle = m.core;
-  ctx.beginPath(); ctx.arc(spX, 4.5, 2.2 + Math.sin(t * 0.02) * 0.5, 0, 6.283); ctx.fill();
-  if (agent === "codex" || agent === "agy") {
-    ctx.strokeStyle = m.core; ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.moveTo(spX, -22); ctx.lineTo(spX, -6); ctx.stroke();
-  }
-  const blink = Math.sin(t * 0.012 + idx * 1.7), [wtx, wty] = m.wingTip;
-  if (blink > 0.2) { ctx.fillStyle = "#FB7185"; ctx.beginPath(); ctx.arc(wtx * sL, wty + wtx * tiltL, 2.3, 0, 6.283); ctx.fill(); }
-  if (blink < -0.2) { ctx.fillStyle = "#38BDF8"; ctx.beginPath(); ctx.arc(wtx * sR, wty + wtx * tiltR, 2.3, 0, 6.283); ctx.fill(); }
-  if (muzzleT > 0) {
-    const mr = 5 + gear * 1.8;
-    ctx.globalAlpha = Math.min(1, muzzleT * 18); ctx.fillStyle = m.accent;
-    ctx.beginPath(); ctx.arc(spX, -23, mr, 0, 6.283); ctx.fill();
-    ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(spX - mr * 1.5, -23.7, mr * 3, 1.4); ctx.fillRect(spX - 0.7, -23 - mr * 1.5, 1.4, mr * 3);
-  }
-  ctx.restore();
-  ctx.restore();
-
-  // Floating sleek holographic callsign micro-tag
-  if (sz >= 34 && !ghost) {
-    const by = y + sz * 0.54 + 6;
-    ctx.save();
-    ctx.font = "bold 8.5px ui-monospace, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillStyle = "rgba(0,0,0,0.85)"; ctx.fillText(m.tag, x + 0.8, by + 0.8);
-    ctx.fillStyle = m.accent; ctx.fillText(m.tag, x, by);
-    ctx.restore();
-  }
+  paint("M0 -24L5 -10 8 1 4 13 0 17 -4 13 -8 1 -5 -10Z", m.hi, m.dark, 1.6);
+  paint("M0 -23L5 -9 7 1 0 16Z", enamel);
+  paint("M0 -19L3 -9 0 -6 -3 -9Z", m.dark, "#fff");
+  paint("M0 -16L1 -10 -1 -9Z", m.accent);
+  c.translate(0, 2); c.beginPath(); c.arc(0, 0, 8, 0, Math.PI * 2);
+  c.fillStyle = m.dark; c.fill(); c.strokeStyle = m.accent; c.lineWidth = 1; c.stroke();
+  c.strokeStyle = agent === "claude" ? "#ff956c" : m.hi;
+  c.lineWidth = agent === "cursor" ? 1.25 : 1.9;
+  const mark = new Path2D(insignia[agent]);
+  if (agent === "gemini") { c.fillStyle = m.hi; c.fill(mark); }
+  c.stroke(mark);
+  hulls.set(m, image);
+  return image;
 }
 
-export function drawCyberObstacle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, kind: number, seed: number, flash: boolean, t: number): void {
-  const k = kind % 3, rot = t * (0.0018 + (seed % 3) * 0.0008) * (seed % 2 === 0 ? 1 : -1);
-  const col = flash ? "#FFFFFF" : k === 0 ? "#F43F5E" : k === 1 ? "#22D3EE" : "#C084FC";
-  const coreCol = flash ? "#FFFFFF" : k === 0 ? "#FFE4E6" : k === 1 ? "#ECFEFF" : "#FAE8FF";
-  const sides = k === 0 ? 4 : k === 1 ? 6 : 5;
-  ctx.save();
-  ctx.translate(x, y);
-  // Additive outer plasma aura
-  ctx.save(); ctx.globalCompositeOperation = "lighter";
-  ctx.fillStyle = col; ctx.globalAlpha = flash ? 0.65 : 0.22;
-  ctx.beginPath(); ctx.arc(0, 0, r * 1.35, 0, 6.283); ctx.fill();
-  ctx.restore();
-
-  // Rotating 3D-faceted holographic crystal / hex-drone hull
-  ctx.rotate(rot);
-  ctx.beginPath();
-  for (let i = 0; i < sides; i++) {
-    const a = (i * 6.283) / sides, rad = k === 0 && i % 2 === 1 ? r * 0.72 : r;
-    if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
-    else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+export function drawVectorJet(ctx: CanvasRenderingContext2D, agent: AgentId, x: number, y: number,
+  sz: number, bank: number, gear: number, t: number, muzzleT: number, ghost = false): void {
+  if (!Object.hasOwn(AGENTS, agent)) agent = "custom";
+  const m = AGENTS[agent], scale = sz / 44;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(bank * 0.2); ctx.scale(scale * (1 - Math.abs(bank) * 0.15), scale);
+  if (!ghost) {
+    const len = (8 + gear * 2.2) * (1 + Math.sin(t * 0.035) * 0.14);
+    for (let i = -6; i <= 6; i += 12) {
+      ctx.fillStyle = m.accent;
+      ctx.beginPath(); ctx.moveTo(i - 2.5, 16); ctx.lineTo(i, 16 + len); ctx.lineTo(i + 2.5, 16); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.fillRect(i - 1, 16, 2, len * 0.48);
+    }
+    if (muzzleT > 0) { ctx.fillStyle = m.core; ctx.fillRect(-4, -24, 8, 1.5); ctx.fillRect(-1, -28, 2, 8); }
   }
-  ctx.closePath();
-  ctx.fillStyle = flash ? "rgba(255,255,255,0.9)" : "rgba(12, 18, 36, 0.72)";
-  ctx.fill();
-  ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.stroke();
-
-  // Inner facet spokes & glowing energy core
-  ctx.globalCompositeOperation = "lighter";
-  ctx.strokeStyle = col; ctx.globalAlpha = 0.55; ctx.lineWidth = 0.9;
-  ctx.beginPath();
-  for (let i = 0; i < sides; i++) {
-    const a = (i * 6.283) / sides;
-    ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * r * 0.85, Math.sin(a) * r * 0.85);
-  }
-  ctx.stroke();
-  ctx.globalAlpha = 0.95; ctx.fillStyle = coreCol;
-  ctx.beginPath(); ctx.arc(0, 0, r * 0.26, 0, 6.283); ctx.fill();
+  ctx.drawImage(hulls.get(m) ?? makeHull(agent, m), -26, -26, 52, 52);
   ctx.restore();
+  if (ghost) return;
+  ctx.save(); ctx.font = "bold 10px Consolas, monospace"; ctx.textAlign = "center";
+  const by = y + sz * 0.8;
+  ctx.strokeStyle = "#080f20"; ctx.lineWidth = 3; ctx.strokeText(m.code, x, by);
+  ctx.fillStyle = m.hi; ctx.fillText(m.code, x, by); ctx.restore();
+}
+
+const labels = ["{err}", "NaN", "404", "panic!", "fn()", "x=>x", "if(x)", "</>", "128tok", "+64t", "8K ctx", "1K tok"];
+const chips: HTMLCanvasElement[] = [];
+export const CHIP_W = 24, CHIP_H = 10;
+function makeChip(id: number) {
+  const image = document.createElement("canvas"), ink = ["#ff8397", "#5ee9ff", "#c7a1ff"][id >> 2];
+  image.width = 100; image.height = 44;
+  const c = image.getContext("2d")!;
+  c.scale(2, 2); c.translate(25, 11);
+  const plate = new Path2D("M-20 -10H24V6L20 10H-24V-6Z");
+  c.fillStyle = "#091226ed"; c.fill(plate); c.strokeStyle = ink; c.stroke(plate);
+  c.fillStyle = ink; c.fillRect(-24, -5, 2, 10); c.fillRect(12, 9, 7, 1.5);
+  c.font = "bold 12px Consolas, monospace"; c.textAlign = "center";
+  c.fillText(labels[id], 1, 4, 40);
+  chips[id] = image;
+  return image;
+}
+export function drawCyberObstacle(ctx: CanvasRenderingContext2D, x: number, y: number, id: number, flash: boolean): void {
+  ctx.drawImage(chips[id] ?? makeChip(id), Math.round(x) - 25, Math.round(y) - 11, 50, 22);
+  if (flash) { ctx.fillStyle = "#ffffff66"; ctx.fillRect(x - CHIP_W, y - CHIP_H, 48, 20); }
 }
 
 export function drawCyberBoss(

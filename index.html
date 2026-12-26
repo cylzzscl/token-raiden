@@ -7,11 +7,11 @@
 </head>
 <body data-view="dome" data-gear="0">
   <div id="desktop-bg" aria-hidden="true">
-    <div class="desk-bar"><span>Token Raiden v0.4 · 无界羽化穹顶 + 4K矢量战机 + 双弹道追踪 + 三大主动技能 <em id="live-badge">🟡 预览模式</em></span><span id="desk-hint">形态：天顶半弧常驻</span></div>
+    <div class="desk-bar"><span>Token Raiden v0.4.1 · 无界羽化穹顶 + 4K矢量战机 + 双弹道追踪 + 三大主动技能 <em id="live-badge">🟡 预览模式</em></span><span id="desk-hint">形态：天顶半弧常驻</span></div>
     <div class="desk-ide">
       <div class="ide-tab">● token-raiden / src / engine.ts — 正常办公代码区（无任何边框切割，边缘羽化自然消融于桌面）</div>
       <pre class="ide-code"><span class="kw">export async function</span> <span class="fn">runAgentPipeline</span>(task: <span class="ty">string</span>) {
-  <span class="cm">// 按住 Alt + 滑动鼠标 = 无焦点接管 4K 矢量战机全屏机动开火；按 Alt+1 / Alt+2 / Alt+3 释放三大技能！</span>
+  <span class="cm">// 按住 Alt + 滑动鼠标 = 接管战机航向，任务运行时自动点射；按 Alt+1 / Alt+2 / Alt+3 释放三大技能！</span>
   <span class="kw">const</span> session = <span class="kw">await</span> claude.connect({ mcp: [<span class="str">"filesystem"</span>, <span class="str">"git"</span>], skills: [<span class="str">"raiden"</span>] });
   <span class="kw">for await</span> (<span class="kw">const</span> step <span class="kw">of</span> session.stream(task)) {
     <span class="kw">if</span> (step.usage) metrics.record(step.usage.input_tokens, step.usage.output_tokens);
@@ -65,7 +65,7 @@
       <div id="callout"></div>
     </div>
     <div id="drawer" class="hidden">
-      <div class="d-row head"><strong>◈ TOKEN RAIDEN · 飞船战术舱 v0.4</strong><button id="btn-close" class="mini-btn" title="关闭">✕</button></div>
+      <div class="d-row head"><strong>◈ TOKEN RAIDEN · 飞船战术舱 v0.4.1</strong><button id="btn-close" class="mini-btn" title="关闭">✕</button></div>
       <div class="d-row"><span class="d-lbl">显示形态</span><div class="seg" id="seg-view"><button data-v="dome">◡ 半弧无界</button><button data-v="cockpit">🛸 半屏驾驶舱</button><button data-v="orb">◉ 悬浮球</button></div></div>
       <div class="d-row"><span class="d-lbl">进半屏舱</span><div class="seg" id="seg-idle"><button data-v="15">15s</button><button data-v="30">跑任务+静置30s</button><button data-v="60">60s</button></div></div>
       <div class="d-row"><span class="d-lbl">算力目标</span><div class="seg" id="seg-target"><button data-v="0">累计</button><button data-v="1000000">1M</button><button data-v="5000000">5M</button><button data-v="10000000">10M</button></div></div>
